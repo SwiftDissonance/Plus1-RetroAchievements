@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<!-- The ∞+1 server's web panel (server/src/web.c serves it, built in). MIT License. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>InfinityPlus1 Server</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>InfinityPlus1 Server</h1>
+  <span id="who"></span>
+  <label class="theme">Theme
+    <select id="theme">
+      <option value="">As the browser</option>
+      <option value="dark">Dark</option>
+      <option value="light">Light</option>
+    </select>
+  </label>
+  <button id="logout" hidden>Log out</button>
+</header>
+
+<main>
+<section id="login" hidden>
+  <form id="login-form" autocomplete="on">
+    <h2>Log in</h2>
+    <p>With a moderator or admin account of this server.</p>
+    <label>Account <input name="name" autocomplete="username" maxlength="16" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" maxlength="63" required></label>
+    <button type="submit">Log in</button>
+    <p class="msg" id="login-msg" role="alert"></p>
+  </form>
+</section>
+
+<div id="app" hidden>
+  <nav id="pages"></nav>
+  <section id="page"></section>
+  <p class="msg" id="msg" role="status"></p>
+</div>
+</main>
+
+<dialog id="ask">
+  <form method="dialog" id="ask-form">
+    <h2 id="ask-title"></h2>
+    <div id="ask-fields"></div>
+    <menu>
+      <button value="cancel" formnovalidate>Cancel</button>
+      <button value="ok" id="ask-ok">OK</button>
+    </menu>
+  </form>
+</dialog>
+</body>
+</html>

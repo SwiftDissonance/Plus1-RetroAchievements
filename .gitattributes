@@ -1,0 +1,3 @@
+# Never convert line endings: sources are stored with LF, build_port.bat with CRLF,
+# and the working tree gets exactly those bytes whatever core.autocrlf says.
+* -text

@@ -1,0 +1,293 @@
+
+#ifndef PSP2I_MENU_H
+#define PSP2I_MENU_H
+
+#include <stdint.h>
+
+#include "key_bind.h"
+#include "pad_bind.h"
+
+enum {
+    MI_TOGGLE  = 1 << 0,
+    MI_UP      = 1 << 1,
+    MI_DOWN    = 1 << 2,
+    MI_LEFT    = 1 << 3,
+    MI_RIGHT   = 1 << 4,
+    MI_CONFIRM = 1 << 5,
+    MI_BACK    = 1 << 6,
+    MI_ALT     = 1 << 7,    /* triangle */
+    MI_SELECT  = 1 << 8,
+    MI_SQUARE  = 1 << 9,
+};
+
+#define MENU_PLUGIN_ROWS 12
+enum { MENU_GRAPHICS, MENU_HUD,
+       MENU_HUD_SIZE, MENU_HIDE_HUD, MENU_MULTIPLIERS, MENU_TIMER, MENU_BUBBLES, MENU_HUD_BACK,
+       MENU_AUDIO,
+       MENU_MASTER_VOL, MENU_MUSIC_VOL, MENU_VOICE_VOL, MENU_MOVIE_VOL, MENU_SFX_VOL, MENU_ATTENUATION, MENU_EN_VOICES, MENU_AUDIO_BACK,
+       MENU_NETWORK, MENU_NET_SERVER, MENU_NET_ACCOUNT, MENU_NET_PASSWORD, MENU_NET_SAVED, MENU_NET_HOST_PORT, MENU_NET_JOIN, MENU_PSN_MISSIONS, MENU_NETWORK_BACK,
+       MENU_FONT, MENU_CONTROLS, MENU_TESTS, MENU_PLUGINS, MENU_PLUGIN_SETTINGS, MENU_RESTART, MENU_QUIT, MENU_CLOSE,
+       MENU_RS_ON, MENU_RS_SPEED, MENU_RS_SPEED_Y, MENU_DEADZONE, MENU_MOUSE_CAM, MENU_KEYS, MENU_PAD, MENU_SWAP_OC, MENU_PC_TYPING, MENU_LOCKON, MENU_TOUCH_COLOR, MENU_TOUCH_ALPHA, MENU_CONTROLS_BACK,
+       MENU_TEST_TICKS, MENU_TEST_LOGIC, MENU_TESTS_BACK,
+       MENU_FRAME_RATE, MENU_FPS_FIXES, MENU_FPS_COUNTER, MENU_RESOLUTION, MENU_CROP, MENU_RENDER_SCALE, MENU_D3D_SCALE, MENU_FXAA, MENU_TEX_SCALE, MENU_AUTO_HDR, MENU_RENDERER, MENU_DRAW_DIST, MENU_VERTEX_WORK, MENU_INTERP,
+       MENU_EXTRACT_MODELS, MENU_LOAD_MODELS, MENU_GRAPHICS_BACK,
+       MENU_PLUGIN_FIRST, MENU_PLUGINS_BACK = MENU_PLUGIN_FIRST + MENU_PLUGIN_ROWS,
+       MENU_KEY_FIRST, MENU_KEYS_RESET = MENU_KEY_FIRST + 17, MENU_KEYS_BACK,
+       MENU_PAD_FIRST, MENU_PAD_RESET = MENU_PAD_FIRST + PADR_N, MENU_PAD_BACK,
+       MENU_ITEMS };
+enum { MENU_PAGE_MAIN, MENU_PAGE_CONTROLS, MENU_PAGE_TESTS, MENU_PAGE_GRAPHICS, MENU_PAGE_KEYS, MENU_PAGE_PAD, MENU_PAGE_PLUGINS, MENU_PAGE_AUDIO, MENU_PAGE_NETWORK, MENU_PAGE_HUD };
+
+int menu_page_of(int item);
+
+/* A Plus1.ini switch: when `line` starts with `key` ("plugins_menu="), sets *v (1 for "on", else 0) and returns 1. */
+int menu_ini_switch(const char *line, const char *key, int *v);
+
+enum { TOUCH_DEFAULT, TOUCH_WHITE, TOUCH_BLACK, TOUCH_YELLOW, TOUCH_CYAN, TOUCH_PINK, TOUCH_COLORS };
+#define TOUCH_ALPHA_MIN     2
+#define TOUCH_ALPHA_DEFAULT 3
+const char *menu_touch_color_name(int c);
+int  menu_touch_color_parse(const char *s);
+
+enum { VOL_MASTER, VOL_MUSIC, VOL_VOICE, VOL_MOVIE, VOL_SFX, VOL_N };   /* in the AUDIO page's order (MENU_MASTER_VOL..) */
+#define VOL_STEPS 10
+enum { ATT_OFF, ATT_ON, ATT_MODES };
+#define ATT_DEFAULT ATT_OFF   /* off unless Plus1.ini says attenuation=on */
+
+enum { RES_960x544, RES_1280x720, RES_1920x1080, RES_2560x1440, RES_3840x2160, RES_FULLSCREEN, RES_MODES };
+#define RES_DEFAULT RES_1920x1080
+const char *menu_res_name(int mode);
+int  menu_res_size(int mode, int *w, int *h);
+int  menu_res_parse(const char *s);
+
+enum { REN_D3D11, REN_GL, REN_SOFTWARE, REN_MENU_CHOICES = 2 };
+
+enum { RS_NATIVE, RS_720P, RS_1080P, RS_CHOICES };
+#define D3D_SCALE_MAX 8        /* D3D11 SCALE: the Direct3D 11 renderer at 1x to 8x the PSP's 480x272 */
+int         menu_render_scale_rows(int rs);
+const char *menu_render_scale_name(int rs);
+const char *menu_ren_key(int r);
+
+/* SPEECH BUBBLES (speech_bubbles=, bubble_size.h), in percent: 100, 90 .. 30, 25, 20. */
+int         menu_bubbles_parse(const char *s);         /* the nearest choice; 100 for what is no number */
+int         menu_bubbles_step(int pct, int dir);       /* dir -1 smaller, 1 larger, 0 the next smaller one, round */
+/* HUD SIZE (hud_size=, hud_size.h), in percent: 100, 95 .. 50. The same way. */
+int         menu_hud_parse(const char *s);
+int         menu_hud_step(int pct, int dir);
+int  menu_ren_parse(const char *s);
+
+#define MENU_RS_STEPS 5
+#define MENU_DZ_STEPS 7
+
+enum {
+    MFX_OPENED      = 1 << 0,
+    MFX_FPS_FIXES   = 1 << 5,
+    MFX_CLOSED      = 1 << 1,
+    MFX_FPS_CHANGED = 1 << 2,
+    MFX_SHOW_FPS    = 1 << 3,
+    MFX_RS_SPEED    = 1 << 4,
+    MFX_RES_CHANGED = 1 << 6,
+    MFX_RESTART     = 1 << 7,
+    MFX_RENDERER    = 1 << 9,
+    MFX_AUDIO       = 1 << 10,
+    MFX_FONT        = 1 << 12,
+    MFX_SWAP_OC     = 1 << 13,
+    MFX_TOUCH       = 1 << 14,
+    MFX_RS_ON       = 1 << 15,
+    MFX_TESTS       = 1 << 16,
+    MFX_DRAW_DIST   = 1 << 17,
+    MFX_RENDER_SCALE = 1 << 18, /* a picture setting changed (render_scale, d3d_scale, fxaa, crop, auto_hdr, bubbles, hud_size, multipliers, timer): save them;
+                                   the scales and Auto HDR count from the next start, FXAA, the crop, the speech bubbles and the HUD at once
+                                   (no MFX bit is free for each) */
+    MFX_VERTEX      = 1 << 19,
+    MFX_QUIT        = 1 << 20,
+    MFX_LOAD_MODELS = 1 << 22,
+    MFX_EXTRACT     = 1 << 21,
+    MFX_DEADZONE    = 1 << 23,
+    MFX_MOUSE_CAM   = 1 << 24,
+    MFX_KEY_WAIT    = 1 << 25,
+
+    MFX_PAD         = 1 << 8,   /* the controller's bindings (pad) changed: use and save them */
+
+    MFX_PSN_MISSIONS = 1 << 27,
+    MFX_KEYS        = 1 << 26,  /* the keyboard's bindings (keys) changed, cleared or back to the defaults: use and save them */
+    MFX_PLUGINS     = 1 << 29,
+    MFX_PLUGIN_PAGE = 1 << 11,
+    MFX_INTERP      = 1 << 30,
+    MFX_VOICES      = 1 << 28,  /* en_voices changed: English voices on or off (the next movie on), save it */
+};
+
+/* SETTINGS > NETWORK changed something: net_changed says which item (MENU_NET_SERVER,
+   MENU_NET_ACCOUNT, MENU_NET_PASSWORD (the account of the Internet server shown),
+   MENU_NET_HOST_PORT, MENU_NET_JOIN, MENU_NET_SAVED with net_action and net_target); the caller saves it. Bit 31: every other bit is taken. */
+#define MFX_NETWORK ((int)0x80000000u)
+
+#define NET_TEXT  64   /* an address field, NUL included */
+#define NET_SAVED 8    /* saved servers (OC_SAVED_SERVERS) */
+#define NET_NAME  24   /* a saved server's name, NUL included (OC_SERVER_NAME) */
+#define NET_ACCOUNT 17 /* an account name, NUL included (OC_ACCOUNT) */
+enum { NET_ACT_NAME = 1, NET_ACT_DELETE };   /* net_action, with net_changed == MENU_NET_SAVED */
+
+#define FPS_60_EXPERIMENTAL  61
+#define FPS_120_EXPERIMENTAL 121
+
+typedef struct {
+    int      open;
+    int      sel;
+    int      page;
+    int      fps;
+    int      fps_fixes;
+    int      interp;
+    int      show_fps;
+    int      rs_step;
+    int      rs_step_y;
+    int      rs_on;
+    int      deadzone;
+    int      mouse_cam;
+    int      pc_typing;   /* typing on the PC keyboard goes into the game's own keyboard (on by default) */
+    int      lockon;      /* ENHANCED LOCK ON: a lock-on released while locked stays on the enemy (off by default) */
+    pad_binds pad;        /* CONTROLS > CONTROLLER: the controller's buttons (pad_bind.h) */
+    int      pad_col;     /* the page's picked input of a row: 0 the first, 1 the second */
+    int      pad_wait;    /* the row waiting for a press, 0 = none (menu_pad_step) */
+    int      pad_wait_free; /* every button was released since: the next press is taken */
+    int      pad_wait_n;  /* steps waited */
+    int      pad_msg;     /* steps the "needs a button" message still shows */
+    int      pad_ps;      /* PlayStation button names (set by the caller: the controller in use) */
+    int      psn_missions;
+    int      plugin_n;
+    int      plugin_first;
+    const char *(*plugin_label)(int i);
+    int      (*plugin_enabled)(int i);
+    int      plugin_changed;
+    int      (*plugin_has_settings)(int i);
+    int      plugin_settings;
+    int      plugin_mode;
+    int      key_wait;
+    int      key_col;     /* KEYBOARD/MOUSE's picked key of a row: 0 the first, 1 the second */
+    int      key_msg;     /* steps the "need a key" message still shows */
+    key_binds keys;       /* CONTROLS > KEYBOARD/MOUSE: the keys and mouse buttons (key_bind.h) */
+    int      draw_dist;
+    int      gpu_vertex;
+    int      test_ticks;
+    int      test_logic;
+    int      res;
+    int      renderer;
+    int      renderer_now;
+    int      render_scale;
+    int      render_scale_now;
+    int      d3d_scale;        /* D3D11 SCALE, 1..D3D_SCALE_MAX: the saved choice (the Windows host shows the item) */
+    int      d3d_scale_now;    /* the scale running now (set by the caller) */
+    int      fxaa;             /* FXAA on the game's picture (the Windows host shows the item where it applies) */
+    int      crop;             /* CROP TO 16:9: the top and bottom row off a 16:9 screen for a whole-number scale */
+    int      tex_scale;        /* TEXTURE SCALING: the game's textures smoothed to 4x (texscale.c), the saved choice */
+    int      tex_scale_now;    /* as it was when the game started (set by the caller) */
+    int      bubbles;          /* SPEECH BUBBLES: their size in percent, 100 = the game's own */
+    int      hud_size;         /* HUD SIZE: the same for the HUD */
+    int      multipliers;      /* MULTIPLIER TEXT: the missions' "Drop Multiplier 200%" is written */
+    int      timer;            /* TIMER: a mission's timer is drawn */
+    int      hide_hud;         /* HIDE HUD: on until switched off or the game ends, never saved (F4 switches it too) */
+    int      auto_hdr;         /* AUTO HDR: Windows' Auto HDR for this exe (its graphics settings entry), the choice */
+    int      auto_hdr_now;     /* as it was when the game started (set by the caller) */
+    int      vol[VOL_N];
+    int      att;
+    int      en_voices;    /* AUDIO > ENGLISH VOICES: the US release's English movies and clips (english_voices/) */
+    int      en_voices_have; /* english_voices/ is there (set by the caller); without it the item is hidden */
+    int      font;
+    int      font_n;
+    char     font_name[40];
+    int      load_models;
+    char     model_note[32];
+    int      swap_oc;
+    int      touch_color;
+    int      touch_alpha;
+    /* SETTINGS > NETWORK (set by the caller; the menu changes them and reports MFX_NETWORK) */
+    char     net_server[NET_TEXT];          /* the Internet server, "host:port" */
+    char     net_saved[NET_SAVED][NET_TEXT]; /* servers used before, newest first ("" = none) */
+    char     net_saved_name[NET_SAVED][NET_NAME]; /* their names ("" = none) */
+    int      net_saved_sel;                 /* the one SAVED SERVERS shows */
+    char     net_port[8];                   /* Multi Mode: the host's port (digits) */
+    char     net_join[NET_TEXT];            /* Multi Mode: the host's address to join */
+    char     net_account[NET_ACCOUNT];      /* the Internet server's account ("" none: a guest) */
+    char     net_password[NET_TEXT];        /* its password (shown masked) */
+    int      net_show_pw;                   /* editing the password: shown as typed (square / Tab) */
+    int      net_changed;                   /* with MFX_NETWORK: the item changed */
+    int      net_action;                    /* for MENU_NET_SAVED: NET_ACT_NAME or NET_ACT_DELETE */
+    char     net_target[NET_TEXT];          /* for MENU_NET_SAVED: the saved server's address */
+    int      net_confirm;                   /* SAVED SERVERS: Select pressed once, again deletes */
+    int      net_edit;                      /* the text item being edited, 0 = none */
+    char     net_buf[NET_TEXT];             /* its text while editing */
+    int      net_caret;
+    uint8_t  hidden[MENU_ITEMS];
+
+    uint32_t prev;
+    int      hold;
+    uint32_t game_mask;
+} menu_state;
+
+void menu_init(menu_state *m, int fps, int show_fps);
+
+void menu_hide(menu_state *m, int item);
+void menu_hide_none(menu_state *m);
+int  menu_is_hidden(const menu_state *m, int item);
+
+float menu_rs_speed(const menu_state *m);
+float menu_rs_speed_y(const menu_state *m);
+int   menu_deadzone_pct(const menu_state *m);
+void  menu_set_deadzone_pct(menu_state *m, int pct);
+void  menu_set_rs_speed(menu_state *m, float speed);
+void  menu_set_rs_speed_y(menu_state *m, float speed);
+
+void  menu_key_done(menu_state *m);
+int   menu_key_take(menu_state *m, unsigned vk);   /* the key the waiting row gets: MFX_KEYS, or 0 when it is refused (key_bind.h) */
+
+/* CONTROLS > CONTROLLER, once after each menu_update: raw = the controller inputs held (PADI_BIT). While a
+   row waits it takes the first press after every button was released, or gives up after MENU_PAD_WAIT steps
+   (60 a second). Returns MFX_*; *taken = the input it took (a mask): the caller keeps that one from the game and
+   the menu until it is released. menu_pad_cancel: Esc. */
+#define MENU_PAD_WAIT 300
+int   menu_pad_step(menu_state *m, uint32_t raw, uint32_t *taken);
+void  menu_pad_cancel(menu_state *m);
+
+/* A text item of SETTINGS > NETWORK is being edited: the keyboard types into it (menu_char), the
+   pad changes a character (up/down), moves (left/right) and deletes (triangle). */
+int   menu_editing(const menu_state *m);
+/* A typed character while editing: printable ASCII inserts, MENU_CH_* edit. Returns MFX_*. */
+enum { MENU_CH_BACKSPACE = 8, MENU_CH_TAB = 9, MENU_CH_ENTER = 13, MENU_CH_ESCAPE = 27, MENU_CH_DELETE = 127,
+       MENU_CH_LEFT = 0x101, MENU_CH_RIGHT, MENU_CH_HOME, MENU_CH_END };
+int   menu_char(menu_state *m, int c);
+
+uint32_t menu_inputs_from_psp(uint32_t psp, uint8_t ax, uint8_t ay);
+
+int menu_update(menu_state *m, uint32_t held, uint32_t latched);
+
+uint32_t menu_filter_game(menu_state *m, uint32_t psp_buttons);
+
+#define FPS_METER_SAMPLES    256
+#define FPS_METER_WINDOW_US  1000000u
+#define FPS_METER_REFRESH_US  500000u
+
+typedef struct {
+    uint64_t t[FPS_METER_SAMPLES], f[FPS_METER_SAMPLES];
+    int      head, n;
+    uint64_t refreshed;
+    double   value;
+} fps_meter;
+
+void   fps_meter_init(fps_meter *fm);
+void   fps_meter_sample(fps_meter *fm, uint64_t now_us, uint64_t flips);
+double fps_meter_value(const fps_meter *fm);
+
+typedef struct { uint32_t *px; int w, h, layer; } menu_image;
+
+void menu_draw(const menu_state *m, menu_image *img, int game_fps, const char *hotkey);
+
+void menu_box(const menu_state *m, int w, int h, int *x, int *y, int *bw, int *bh);
+
+int menu_touch(menu_state *m, int w, int h, int x, int y);
+void fps_draw(const fps_meter *fm, menu_image *img);
+
+void fps_draw_both(const fps_meter *fm, const fps_meter *shown, menu_image *img);
+
+void menu_text(menu_image *img, int x, int y, const char *s, uint32_t rgb);
+int  menu_text_width(const char *s);
+
+#endif

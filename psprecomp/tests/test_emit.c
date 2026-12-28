@@ -1,0 +1,506 @@
+
+
+#include "analyze.h"
+#include "emit.h"
+#include "psprecomp/cpu.h"
+#include "psprecomp/vfpu.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int failures;
+
+#define CHECK(cond, ...)                                       \
+    do {                                                       \
+        if (!(cond)) {                                         \
+            printf("FAIL %s:%d: ", __FILE__, __LINE__);        \
+            printf(__VA_ARGS__);                               \
+            printf("\n");                                      \
+            failures++;                                        \
+        }                                                      \
+    } while (0)
+
+#define BASE 0x08804000u
+
+static const uint32_t CODE[] = {
+    0x27BDFFF0u, 0xAFBF000Cu, 0x00851021u, 0x10400002u,
+    0x24420001u, 0x8FBF000Cu, 0x03E00008u, 0x27BD0010u,
+};
+
+static char *slurp(const char *path, size_t *len) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    rewind(f);
+    char *b = (char *)malloc((size_t)n + 1);
+    if (!b) { fclose(f); return NULL; }
+    size_t got = fread(b, 1, (size_t)n, f);
+    b[got] = '\0';
+    fclose(f);
+    if (len) *len = got;
+    return b;
+}
+
+static void expect_contains(const char *hay, const char *needle, const char *why) {
+    if (!strstr(hay, needle)) {
+        printf("FAIL %s\n  expected to find: %s\n", why, needle);
+        failures++;
+    }
+}
+
+static uint32_t g_rng = 12345u;
+static uint32_t rnd(void) { g_rng = g_rng * 1664525u + 1013904223u; return g_rng >> 8; }
+
+static float plan_src(const a_vpfx_src *l) {
+    static const float K[8] = { 0.0f, 1.0f, 2.0f, 0.5f, 3.0f, 1.0f / 3.0f, 0.25f, 1.0f / 6.0f };
+    float x;
+    if (l->cst >= 0) x = K[l->cst];
+    else {
+        x = psp_cpu.v[l->reg];
+        if (l->abs) { uint32_t b; memcpy(&b, &x, 4); b &= 0x7FFFFFFFu; memcpy(&x, &b, 4); }
+    }
+    return l->neg ? -x : x;
+}
+
+enum { K_ADD, K_SUB, K_MUL, K_DIV, K_MIN, K_MAX, K_SGE, K_SLT, K_DOT, K_SCL, K_MOV, K_ABS, K_NEG, K_ZERO, K_ONE, K_N };
+
+static void test_prefix_plans(void) {
+    int bad_cases = 0;
+    for (int iter = 0; iter < 20000; iter++) {
+        const int kind = (int)(rnd() % K_N), n = 1 + (int)(rnd() % 4);
+        const unsigned vd = rnd() & 127, vs = rnd() & 127, vt = rnd() & 127;
+        long pf[3];
+        for (int w = 0; w < 3; w++) pf[w] = (rnd() & 1) ? (long)(rnd() & 0xFFFFF) : -1;
+        float start[128];
+        for (int i = 0; i < 128; i++) {
+            const uint32_t r = rnd();
+            start[i] = (r & 7) == 0 ? -0.0f : (float)((int)(r % 2001) - 1000) / 250.0f;
+        }
+        memcpy(psp_cpu.v, start, sizeof start);
+        psp_vfpu_consume();
+        for (int w = 0; w < 3; w++) if (pf[w] >= 0) psp_vfpu_set_prefix(w, (uint32_t)pf[w]);
+        switch (kind) {
+        case K_ADD: psp_vadd(vd, vs, vt, n); break;
+        case K_SUB: psp_vsub(vd, vs, vt, n); break;
+        case K_MUL: psp_vmul(vd, vs, vt, n); break;
+        case K_DIV: psp_vdiv(vd, vs, vt, n); break;
+        case K_MIN: psp_vmin(vd, vs, vt, n); break;
+        case K_MAX: psp_vmax(vd, vs, vt, n); break;
+        case K_SGE: psp_vsge(vd, vs, vt, n); break;
+        case K_SLT: psp_vslt(vd, vs, vt, n); break;
+        case K_DOT: psp_vdot(vd, vs, vt, n); break;
+        case K_SCL: psp_vscl(vd, vs, vt, n); break;
+        default:    psp_vunary(PSP_VU_MOV + (kind - K_MOV), vd, vs, n); break;
+        }
+        psp_vfpu_consume();
+        float want[128];
+        memcpy(want, psp_cpu.v, sizeof want);
+        memcpy(psp_cpu.v, start, sizeof start);
+        a_vpfx_src S[4], T[4];
+        a_vpfx_dst D[4];
+        const int unary = kind >= K_MOV, nosrc = kind == K_ZERO || kind == K_ONE;
+        if (!nosrc) a_vpfx_plan_src(vs, n, pf[0], S);
+        if (!unary) a_vpfx_plan_src(vt, kind == K_SCL ? 1 : n, pf[1], T);
+        const int dn = kind == K_DOT ? 1 : n;
+        a_vpfx_plan_dst(vd, dn, pf[2], D);
+        float a[4] = { 0 }, b[4] = { 0 }, r[4] = { 0 };
+        if (!nosrc) for (int i = 0; i < n; i++) a[i] = plan_src(&S[i]);
+        if (!unary) for (int i = 0; i < (kind == K_SCL ? 1 : n); i++) b[i] = plan_src(&T[i]);
+        for (int i = 0; i < dn; i++) {
+            switch (kind) {
+            case K_ADD: r[i] = a[i] + b[i]; break;
+            case K_SUB: r[i] = a[i] - b[i]; break;
+            case K_MUL: r[i] = a[i] * b[i]; break;
+            case K_DIV: r[i] = a[i] / b[i]; break;
+            case K_MIN: r[i] = a[i] < b[i] ? a[i] : b[i]; break;
+            case K_MAX: r[i] = a[i] > b[i] ? a[i] : b[i]; break;
+            case K_SGE: r[i] = a[i] >= b[i] ? 1.0f : 0.0f; break;
+            case K_SLT: r[i] = a[i] < b[i] ? 1.0f : 0.0f; break;
+            case K_DOT: { float sum = 0.0f; for (int k = 0; k < n; k++) sum += a[k] * b[k]; r[i] = sum; break; }
+            case K_SCL: r[i] = a[i] * b[0]; break;
+            case K_MOV: r[i] = a[i]; break;
+            case K_ABS: { uint32_t x; memcpy(&x, &a[i], 4); x &= 0x7FFFFFFFu; memcpy(&r[i], &x, 4); break; }
+            case K_NEG: r[i] = -a[i]; break;
+            case K_ZERO: r[i] = 0.0f; break;
+            default:    r[i] = 1.0f; break;
+            }
+        }
+        for (int i = 0; i < dn; i++) {
+            if (D[i].masked) continue;
+            float x = r[i];
+            if (D[i].sat == 1) x = x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x);
+            else if (D[i].sat == 3) x = x < -1.0f ? -1.0f : (x > 1.0f ? 1.0f : x);
+            psp_cpu.v[D[i].reg] = x;
+        }
+        if (memcmp(want, psp_cpu.v, sizeof want) != 0) {
+            if (bad_cases++ < 5) {
+                int reg = 0;
+                while (reg < 128 && !memcmp(&want[reg], &psp_cpu.v[reg], 4)) reg++;
+                printf("FAIL prefix plan: op %d size %d vd %u vs %u vt %u pfx %lX %lX %lX: v[%d] runtime %g plan %g\n",
+                       kind, n, vd, vs, vt, pf[0], pf[1], pf[2], reg, (double)want[reg], (double)psp_cpu.v[reg]);
+            }
+        }
+    }
+    CHECK(bad_cases == 0, "%d of 20000 prefixed operations differ from the runtime", bad_cases);
+}
+
+/* A delay slot runs with its branch, also when discovery gave its address to another function
+   (a function that starts there, or one that jumps there, such as data taken for code). */
+static void put_words(uint8_t *out, const uint32_t *w, int n) {
+    for (int i = 0; i < n; i++)
+        for (int k = 0; k < 4; k++) out[i * 4 + k] = (uint8_t)(w[i] >> (8 * k));
+}
+
+/* psp_body_<addr>'s text, cut out of src (which it changes) */
+static char *body_of(char *src, uint32_t addr) {
+    char name[64];
+    snprintf(name, sizeof name, "static void psp_body_%08X(uint32_t _entry) {", addr);
+    char *b = strstr(src, name);
+    char *e = b ? strstr(b, "\n}") : NULL;
+    if (e) e[2] = '\0';
+    return e ? b : NULL;
+}
+
+static void test_foreign_slots(void) {
+    /* every branch goes to BASE + 0x18; the slot is addiu a0, zero, 291 */
+    static const struct { const char *name; uint32_t word; const char *before, *after; } KIND[] = {
+        { "j",       0x0A201006u, NULL, "0x08804018" },
+        { "j self",  0x0A201000u, NULL, "psp_park_thread();" },
+        { "jal",     0x0E201006u, "r_ra = 0x08804008u;", "0x08804018" },
+        { "jr ra",   0x03E00008u, NULL, "return;" },
+        { "jr t9",   0x03200008u, "_jt = r_t9;", "psp_dispatch(_jt);" },
+        { "jalr",    0x0320F809u, "_t = r_t9;", "psp_dispatch(_t);" },
+        { "beq",     0x10A60005u, "_c = (", "if (_c)" },
+        { "bne",     0x14A60005u, "_c = (", "if (_c)" },
+        { "blez",    0x18A00005u, "_c = (", "if (_c)" },
+        { "bgtz",    0x1CA00005u, "_c = (", "if (_c)" },
+        { "bltz",    0x04A00005u, "_c = (", "if (_c)" },
+        { "bgez",    0x04A10005u, "_c = (", "if (_c)" },
+        { "bltzal",  0x04B00005u, "_c = (", "if (_c)" },
+        { "bgezal",  0x04B10005u, "_c = (", "if (_c)" },
+        { "beql",    0x50A60005u, "    if (", "0x08804018" },
+        { "bnel",    0x54A60005u, "    if (", "0x08804018" },
+        { "blezl",   0x58A00005u, "    if (", "0x08804018" },
+        { "bgtzl",   0x5CA00005u, "    if (", "0x08804018" },
+        { "bltzl",   0x04A20005u, "    if (", "0x08804018" },
+        { "bgezl",   0x04A30005u, "    if (", "0x08804018" },
+        { "bltzall", 0x04B20005u, "    if (", "0x08804018" },
+        { "bgezall", 0x04B30005u, "    if (", "0x08804018" },
+        { "bc1f",    0x45000005u, "_c = (", "if (_c)" },
+        { "bc1t",    0x45010005u, "_c = (", "if (_c)" },
+        { "bc1fl",   0x45020005u, "    if (", "0x08804018" },
+        { "bc1tl",   0x45030005u, "    if (", "0x08804018" },
+        { "bvf",     0x49000005u, "_c = (", "if (_c)" },
+        { "bvt",     0x49010005u, "_c = (", "if (_c)" },
+        { "bvfl",    0x49020005u, "    if (", "0x08804018" },
+        { "bvtl",    0x49030005u, "    if (", "0x08804018" },
+    };
+    static const char SLOT[] = "r_a0 = r_zero + 291;";
+    /* shape 0: a function starts at the slot. shape 1: a function further on jumps to the slot,
+       so the slot and what follows are the middle of that function. */
+    for (int shape = 0; shape < 2; shape++)
+        for (size_t k = 0; k < sizeof KIND / sizeof KIND[0]; k++) {
+            uint32_t w[12] = {
+                KIND[k].word, 0x24040123u, 0x24050001u, 0x24060002u, 0x03E00008u, 0u,
+                0x24070003u, 0x03E00008u, 0u,           /* BASE + 0x18: the target */
+                0x1000FFF7u, 0u, 0u,                    /* BASE + 0x24: b BASE + 4 */
+            };
+            uint8_t code[sizeof w];
+            put_words(code, w, 12);
+            a_analysis an;
+            memset(&an, 0, sizeof an);
+            an.code = code;
+            an.base = BASE;
+            an.size = (uint32_t)sizeof code;
+            const uint32_t seeds[2] = { BASE, shape ? BASE + 0x24u : BASE + 4u };
+            CHECK(a_discover(&an, seeds, 2) == 0, "discovery runs (%s)", KIND[k].name);
+            const uint32_t own = an.owner[1];
+            CHECK(own != BASE && own != A_NO_OWNER, "%s, shape %d: the slot is another function's", KIND[k].name, shape);
+            const uint32_t next_owner = an.owner[2];
+
+            emit_opts o;
+            memset(&o, 0, sizeof o);
+            o.outdir = ".";
+            o.prefix = "t_slot";
+            o.module = "synthetic";
+            CHECK(a_emit(&an, &o) == 0, "emission succeeds (%s)", KIND[k].name);
+            char *src = slurp("./t_slot_funcs.c", NULL);
+            CHECK(src != NULL, "generated .c is readable (%s)", KIND[k].name);
+            if (src) {
+                /* the code after the slot is another function's: it can be entered there */
+                const int goes_on = strstr(src, "psp_dispatch(0x08804008u)") != NULL;
+                if (goes_on && next_owner != BASE)
+                    CHECK(strstr(src, "psp_register_label(0x08804008u") || strstr(src, "psp_register(0x08804008u"),
+                          "%s, shape %d: the code after the slot has no entry", KIND[k].name, shape);
+                char *b = body_of(src, BASE);
+                CHECK(b != NULL, "%s: the branch's function is emitted", KIND[k].name);
+                const char *from = b;
+                if (b && KIND[k].before) {
+                    from = strstr(b, KIND[k].before);
+                    CHECK(from != NULL, "%s: \"%s\" comes first", KIND[k].name, KIND[k].before);
+                }
+                const char *s = from ? strstr(from, SLOT) : NULL;
+                CHECK(s != NULL, "%s, shape %d: the delay slot is missing", KIND[k].name, shape);
+                if (s) {
+                    const char *t = strstr(s, KIND[k].after);
+                    CHECK(t != NULL, "%s, shape %d: the transfer comes after the slot", KIND[k].name, shape);
+                    CHECK(!strstr(s + 1, SLOT), "%s, shape %d: the slot is there once", KIND[k].name, shape);
+                    CHECK(!strstr(b, "L_08804004:"), "%s, shape %d: no label for another function's address", KIND[k].name, shape);
+                }
+                free(src);
+            }
+            a_analysis_free(&an);
+        }
+
+    /* a branch in the last word has no slot to emit: an error, not silence */
+    {
+        static const uint32_t LAST[] = { 0x24040123u, 0x03E00008u };
+        uint8_t code[sizeof LAST];
+        put_words(code, LAST, 2);
+        a_analysis an;
+        memset(&an, 0, sizeof an);
+        an.code = code;
+        an.base = BASE;
+        an.size = (uint32_t)sizeof code;
+        const uint32_t seed = BASE;
+        CHECK(a_discover(&an, &seed, 1) == 0, "discovery runs (last word)");
+        emit_opts o;
+        memset(&o, 0, sizeof o);
+        o.outdir = ".";
+        o.prefix = "t_slot";
+        o.module = "synthetic";
+        CHECK(a_emit(&an, &o) != 0, "a branch without a slot in the image stops the emitter");
+        a_analysis_free(&an);
+    }
+}
+
+int main(void) {
+    test_prefix_plans();
+    setvbuf(stdout, NULL, _IONBF, 0);
+    test_foreign_slots();
+    uint8_t code[sizeof CODE];
+    for (size_t i = 0; i < sizeof CODE / sizeof CODE[0]; i++) {
+        code[i * 4 + 0] = (uint8_t)(CODE[i]);
+        code[i * 4 + 1] = (uint8_t)(CODE[i] >> 8);
+        code[i * 4 + 2] = (uint8_t)(CODE[i] >> 16);
+        code[i * 4 + 3] = (uint8_t)(CODE[i] >> 24);
+    }
+
+    a_analysis an;
+    memset(&an, 0, sizeof an);
+    an.code = code;
+    an.base = BASE;
+    an.size = (uint32_t)sizeof code;
+
+    uint32_t seed = BASE;
+    CHECK(a_discover(&an, &seed, 1) == 0, "discovery runs");
+    CHECK(an.nfuncs == 1, "one function found, got %d", an.nfuncs);
+    if (an.nfuncs != 1) return 1;
+    CHECK(an.funcs[0].addr == BASE, "function entry is the seed");
+    CHECK(an.funcs[0].has_return, "function reaches a `jr $ra`");
+    CHECK(an.insns == 8, "all eight instructions visited, got %llu",
+          (unsigned long long)an.insns);
+
+    emit_opts o;
+    memset(&o, 0, sizeof o);
+    o.outdir = ".";
+    o.prefix = "t_emit";
+    o.module = "synthetic";
+    CHECK(a_emit(&an, &o) == 0, "emission succeeds");
+
+    char *src = slurp("./t_emit_funcs.c", NULL);
+    CHECK(src != NULL, "generated .c is readable");
+    if (!src) return 1;
+
+    expect_contains(src, "void psp_func_08804000(void)",
+                    "function is named after its address");
+
+    expect_contains(src, "r_sp = r_sp + -16;", "addiu lowers to arithmetic");
+    expect_contains(src, "psp_write32(r_sp + 12, r_ra);", "sw lowers to a memory write");
+    expect_contains(src, "r_v0 = r_a0 + r_a1;", "addu lowers to addition");
+
+    expect_contains(src, "/* 08804000  addiu", "statements carry their disassembly");
+
+    expect_contains(src, "int _c = (r_v0 == r_zero);",
+                    "branch condition is captured before the delay slot");
+    {
+        const char *cond = strstr(src, "int _c = (r_v0 == r_zero);");
+        const char *slot = strstr(src, "r_v0 = r_v0 + 1;");
+        const char *jump = cond ? strstr(cond, "if (_c) goto") : NULL;
+        CHECK(cond && slot && jump && cond < slot && slot < jump,
+              "ordering must be condition -> delay slot -> branch");
+    }
+
+    expect_contains(src, "L_08804018:", "branch target becomes a label");
+    {
+        const char *lbl = strstr(src, "L_08804018:");
+        const char *slot = lbl ? strstr(lbl, "r_sp = r_sp + 16;") : NULL;
+        const char *ret = slot ? strstr(slot, "return;") : NULL;
+        CHECK(slot && ret, "the `jr $ra` delay slot is emitted before the return");
+    }
+
+    CHECK(strstr(src, "r_zero =") == NULL, "nothing ever assigns $zero");
+
+    free(src);
+
+    char *hdr = slurp("./t_emit_funcs.h", NULL);
+    CHECK(hdr != NULL, "generated .h is readable");
+    if (hdr) {
+        expect_contains(hdr, "void psp_func_08804000(void);", "header declares the function");
+        expect_contains(hdr, "void psp_recomp_register(void);", "header declares registration");
+        expect_contains(hdr, "#define r_sp", "header defines register aliases");
+        free(hdr);
+    }
+
+    src = slurp("./t_emit_funcs.c", NULL);
+    if (src) {
+        expect_contains(src, "psp_register(0x08804000u, psp_func_08804000);",
+                        "the function is registered for indirect dispatch");
+        free(src);
+    }
+
+    a_analysis_free(&an);
+
+    {
+        static const uint32_t CALLCODE[] = {
+            0x04900004u, 0x00000000u, 0x24020007u, 0x03E00008u,
+            0x00000000u, 0x03E00008u, 0x00000000u,
+        };
+        uint8_t cc[sizeof CALLCODE];
+        for (size_t i = 0; i < sizeof CALLCODE / sizeof CALLCODE[0]; i++)
+            for (int k = 0; k < 4; k++) cc[i * 4 + k] = (uint8_t)(CALLCODE[i] >> (8 * k));
+        a_analysis an2;
+        memset(&an2, 0, sizeof an2);
+        an2.code = cc;
+        an2.base = BASE;
+        an2.size = (uint32_t)sizeof cc;
+        uint32_t seed2 = BASE;
+        CHECK(a_discover(&an2, &seed2, 1) == 0, "discovery runs (bltzal)");
+        CHECK(an2.nfuncs == 2, "caller and conditional-call target, got %d", an2.nfuncs);
+        o.prefix = "t_emit2";
+        CHECK(a_emit(&an2, &o) == 0, "emission succeeds (bltzal)");
+        char *s2 = slurp("./t_emit2_funcs.c", NULL);
+        if (s2) {
+            expect_contains(s2, "if (_c) { psp_func_08804014(); if (r_ra != 0x08804008u) return; } }",
+                            "a conditional call continues after the callee returns "
+                            "(unless the callee returned past it)");
+            CHECK(strstr(s2, "psp_func_08804014(); return;") == NULL,
+                  "a conditional call is not emitted as a tail transfer");
+            expect_contains(s2, "r_ra = 0x08804008u;", "bltzal links past its delay slot");
+            free(s2);
+        }
+        a_analysis_free(&an2);
+    }
+
+    {
+        a_analysis an5;
+        memset(&an5, 0, sizeof an5);
+        an5.code = code;
+        an5.base = BASE;
+        an5.size = (uint32_t)sizeof code;
+        uint32_t seed5 = BASE;
+        CHECK(a_discover(&an5, &seed5, 1) == 0, "discovery runs (hook)");
+        static const uint32_t HOOKS[1] = { BASE };
+        emit_opts o5 = o;
+        o5.prefix = "t_emit5";
+        o5.hooks = HOOKS;
+        o5.nhooks = 1;
+        CHECK(a_emit(&an5, &o5) == 0, "emission succeeds (hook)");
+        char *s5 = slurp("./t_emit5_funcs.c", NULL);
+        if (s5) {
+            expect_contains(s5, "static void psp_orig_08804000(void) { psp_body_08804000(0x08804000u); }",
+                            "the original body stays callable");
+            expect_contains(s5, "static psp_hook_fn psp_hk_08804000;",
+                            "the hooked entry has its hook slot");
+            expect_contains(s5, "const psp_hook_fn h_ = psp_hk_08804000;",
+                            "the hooked entry reads its hook slot");
+            expect_contains(s5, "if (h_) { psp_hook_addr = 0x08804000u; h_(psp_orig_08804000); } else psp_body_08804000(0x08804000u);",
+                            "the hook gets the original; no hook runs the body");
+            free(s5);
+        }
+        a_analysis_free(&an5);
+    }
+
+    {
+        static const uint32_t BCODE[] = {
+            0x49150002u, 0x00000000u, 0x24020001u, 0x03E00008u, 0x00000000u,
+        };
+        uint8_t bc[sizeof BCODE];
+        for (size_t i = 0; i < sizeof BCODE / sizeof BCODE[0]; i++)
+            for (int k = 0; k < 4; k++) bc[i * 4 + k] = (uint8_t)(BCODE[i] >> (8 * k));
+        a_analysis an4;
+        memset(&an4, 0, sizeof an4);
+        an4.code = bc;
+        an4.base = BASE;
+        an4.size = (uint32_t)sizeof bc;
+        uint32_t seed4 = BASE;
+        CHECK(a_discover(&an4, &seed4, 1) == 0, "discovery runs (bvt)");
+        o.prefix = "t_emit4";
+        CHECK(a_emit(&an4, &o) == 0, "emission succeeds (bvt)");
+        char *s4 = slurp("./t_emit4_funcs.c", NULL);
+        if (s4) {
+            expect_contains(s4, "int _c = (((psp_cpu.vfpu_cc >> 5) & 1));",
+                            "bvt tests condition bit 5, read before the delay slot");
+            CHECK(strstr(s4, "unhandled branch") == NULL, "no VFPU branch is left unhandled");
+            free(s4);
+        }
+        a_analysis_free(&an4);
+    }
+
+    {
+        static const uint32_t CCODE[] = { 0xD0650020u, 0xD0690000u, 0x03E00008u, 0x00000000u };
+        uint8_t cc[sizeof CCODE];
+        for (size_t i = 0; i < sizeof CCODE / sizeof CCODE[0]; i++)
+            for (int k = 0; k < 4; k++) cc[i * 4 + k] = (uint8_t)(CCODE[i] >> (8 * k));
+        a_analysis an5;
+        memset(&an5, 0, sizeof an5);
+        an5.code = cc;
+        an5.base = BASE;
+        an5.size = (uint32_t)sizeof cc;
+        uint32_t seed5 = BASE;
+        CHECK(a_discover(&an5, &seed5, 1) == 0, "discovery runs (vcst)");
+        o.prefix = "t_emit5";
+        CHECK(a_emit(&an5, &o) == 0, "emission succeeds (vcst)");
+        char *s5 = slurp("./t_emit5_funcs.c", NULL);
+        if (s5) {
+            expect_contains(s5, "psp_vcst(32, 5, 1);", "vcst.s v32, VFPU_2_PI loads constant 5");
+            expect_contains(s5, "psp_vcst(0, 9, 1);", "vcst.s v0, VFPU_PI loads constant 9");
+            free(s5);
+        }
+        a_analysis_free(&an5);
+    }
+
+    {
+        static const uint32_t JCODE[] = {
+            0x3C0B0880u, 0x256B4020u, 0x50E00003u, 0x256B0008u, 0x5CE00001u,
+            0x256B0010u, 0x01600008u, 0x00000000u, 0x00000000u, 0x00000000u,
+            0x00000000u, 0x00000000u, 0x03E00008u, 0x00000000u,
+        };
+        uint8_t jc[sizeof JCODE];
+        for (size_t i = 0; i < sizeof JCODE / sizeof JCODE[0]; i++)
+            for (int k = 0; k < 4; k++) jc[i * 4 + k] = (uint8_t)(JCODE[i] >> (8 * k));
+        a_analysis an3;
+        memset(&an3, 0, sizeof an3);
+        an3.code = jc;
+        an3.base = BASE;
+        an3.size = (uint32_t)sizeof jc;
+        uint32_t ptrs[8];
+        int n = a_scan_code_pointers(&an3, ptrs, 8);
+        CHECK(n == 3, "base and both adjusted jump targets found, got %d", n);
+        if (n == 3) {
+            CHECK(ptrs[0] == BASE + 0x20, "base pointer, got 0x%08X", ptrs[0]);
+            CHECK(ptrs[1] == BASE + 0x28, "base + 8 (beql slot), got 0x%08X", ptrs[1]);
+            CHECK(ptrs[2] == BASE + 0x30, "base + 16 (bgtzl slot, relative to the base), got 0x%08X",
+                  ptrs[2]);
+        }
+    }
+
+    if (failures) {
+        printf("\n%d check(s) failed\n", failures);
+        return 1;
+    }
+    printf("all emitter checks passed (synthetic code, no game data)\n");
+    return 0;
+}

@@ -1,0 +1,87 @@
+
+#ifndef PSPRECOMP_MEM_H
+#define PSPRECOMP_MEM_H
+
+#include <stdint.h>
+#include <string.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define PSP_ADDR_MASK       0x3FFFFFFFu
+
+#define PSP_SCRATCH_BASE    0x00010000u
+#define PSP_SCRATCH_SIZE    0x00004000u
+#define PSP_VRAM_BASE       0x04000000u
+#define PSP_VRAM_SIZE       0x00200000u
+#define PSP_RAM_BASE        0x08000000u
+#if defined(__ANDROID__)
+#define PSP_RAM_SIZE        0x08000000u
+#else
+#define PSP_RAM_SIZE        0x38000000u
+#endif
+#define PSP_HOST_RAM_BASE   0x0A000000u
+#define PSP_GE_RAM_TOP      0x10000000u
+#define PSP_LOW_RAM_SIZE    (PSP_GE_RAM_TOP - PSP_RAM_BASE)
+
+typedef struct {
+    uint8_t *ram;
+    uint8_t *vram;
+    uint8_t *scratch;
+} psp_memory;
+
+extern psp_memory psp_mem;
+
+int  psp_mem_init(void);
+void psp_mem_free(void);
+
+int psp_mem_map_module(uint32_t base, uint32_t size);
+
+void *psp_mem_ptr(uint32_t addr, uint32_t size);
+
+void psp_mem_set_vram_hook(void (*fn)(uint32_t off, uint32_t size));
+
+extern uint64_t psp_mem_bad_access;
+void psp_mem_watch_write(uint32_t addr);
+void psp_mem_set_first_bad_hook(void (*fn)(uint32_t addr));
+void psp_mem_set_bad_hook(void (*fn)(uint32_t addr, int write, int width));
+int psp_mem_watch_hits(void);
+
+void psp_mem_set_watch_hook(void (*fn)(uint32_t addr, uint32_t value));
+
+void psp_mem_watch_read(uint32_t addr);
+void psp_mem_trace_writes(void (*fn)(uint32_t addr, uint32_t width, uint32_t value));
+void psp_mem_set_read_watch_hook(void (*fn)(uint32_t watched, uint32_t addr));
+
+uint8_t  psp_read8 (uint32_t addr);
+uint16_t psp_read16(uint32_t addr);
+uint32_t psp_read32(uint32_t addr);
+float    psp_read_f32(uint32_t addr);
+
+uint32_t psp_fps30_read32(uint32_t addr);
+float    psp_fps30_read_f32(uint32_t addr);
+void     psp_fps30_begin(void);
+void     psp_fps30_end(void);
+
+#define PSP_COUNT_MAX 16384
+extern uint64_t psp_count_n[PSP_COUNT_MAX];
+extern uint32_t psp_count_addr[PSP_COUNT_MAX];
+void psp_count_hit(uint32_t k, uint32_t addr);
+
+uint32_t psp_site_read32(uint32_t site, uint32_t addr);
+float    psp_site_read_f32(uint32_t site, uint32_t addr);
+
+void psp_write8 (uint32_t addr, uint8_t  val);
+void psp_write16(uint32_t addr, uint16_t val);
+void psp_write32(uint32_t addr, uint32_t val);
+void psp_write_f32(uint32_t addr, float val);
+
+int psp_mem_write_block(uint32_t addr, const void *src, uint32_t len);
+int psp_mem_read_block(void *dst, uint32_t addr, uint32_t len);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

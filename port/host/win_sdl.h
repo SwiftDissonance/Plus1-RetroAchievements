@@ -1,0 +1,15 @@
+/* The game's window on Linux: SDL3 (win_sdl.c). Windows has its own (main.c, gl_wgl.c). */
+#ifndef PSP2I_WIN_SDL_H
+#define PSP2I_WIN_SDL_H
+
+#define WIN_SDL_TITLE "\xE2\x88\x9E+1"   /* "∞+1", UTF-8 */
+
+void *win_sdl_window(void);                    /* the window (for gl_platform_attach), or NULL */
+void  win_sdl_show(int w, int h, int fullscreen);
+void  win_sdl_title(const char *title);        /* UTF-8 */
+int   win_sdl_size(int *w, int *h);            /* the drawable size in pixels: 0, or -1 */
+/* Handles the window's events: each key as Windows' WM_KEYDOWN / WM_KEYUP with its Windows key
+ * number (winkeys.h; repeat: it was down already). 1 when the window was closed. */
+int   win_sdl_pump(void (*key)(unsigned msg, unsigned vk, int repeat));
+
+#endif

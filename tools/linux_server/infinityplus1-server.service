@@ -1,0 +1,25 @@
+# The InfinityPlus1 server as a systemd user service (docs/operator-guide.md, "Linux").
+# Unpacked in ~/InfinityPlus1-server? Then:
+#   mkdir -p ~/.config/systemd/user
+#   cp ~/InfinityPlus1-server/infinityplus1-server.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now infinityplus1-server
+#   loginctl enable-linger "$USER"     # keep it running when you are logged out, and start it at boot
+# Unpacked somewhere else: change the three paths below (%h is your home folder).
+[Unit]
+Description=InfinityPlus1 server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/InfinityPlus1-server
+ExecStart=%h/InfinityPlus1-server/infinityplus1-server
+# A clean stop: /shutdown through server_data/admin_inbox (players told, accounts and mail written).
+ExecStop=%h/InfinityPlus1-server/stop-server.sh The server is stopping, back soon.
+# If that fails, systemd sends SIGTERM, which the server also takes as a clean stop.
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

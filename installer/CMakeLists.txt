@@ -7,6 +7,8 @@ if(NOT WIN32)
     message(FATAL_ERROR "The setup program is Windows only")
 endif()
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/../port/cmake/Version.cmake)   # ../VERSION -> plus1_version.h
+
 set(HOST ${CMAKE_CURRENT_SOURCE_DIR}/../port/host)
 set(ICON ${CMAKE_CURRENT_SOURCE_DIR}/../asset/icon.ico)
 file(TO_CMAKE_PATH "${ICON}" ICON)
@@ -21,7 +23,7 @@ endif()
 
 add_executable(psp2i_setup WIN32 setup.c vcdiff.c ${HOST}/discs.c ${HOST}/voices_make.c
     ${CMAKE_CURRENT_BINARY_DIR}/setup.rc setup.manifest)
-target_include_directories(psp2i_setup PRIVATE ${HOST} ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(psp2i_setup PRIVATE ${HOST} ${CMAKE_CURRENT_SOURCE_DIR} ${PLUS1_VERSION_DIR})
 target_link_libraries(psp2i_setup PRIVATE comctl32 comdlg32 shell32 ole32 uuid cabinet advapi32 dwmapi uxtheme)
 
 add_executable(psp2i_pack pack.c ${HOST}/discs.c)

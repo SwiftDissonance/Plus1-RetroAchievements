@@ -159,6 +159,7 @@ static unsigned g_fio_n;
 static int g_fio_holding;
 static uint32_t g_fio_req;
 static int g_serving;
+static uint32_t g_server;   /* the thread that serves */
 static int g_dlc_spin;
 static uint64_t g_served;
 
@@ -181,7 +182,10 @@ static void hook_fio_request(void (*original)(void)) {
 
 static void hook_fio_take(void (*original)(void)) {
 
-    if (g_dlc_spin && !g_serving) {
+    /* While we serve a request its thread may sleep (a file that is not there is tried three times, 100 ms
+     * apart), and the game's file thread would take the same request: finished twice, the next one never
+     * comes back. */
+    if (g_serving ? psp_sched_current_thread() != g_server : g_dlc_spin) {
         if (psp_cpu.r[5]) psp_write32(psp_cpu.r[5], 0);
         psp_cpu.r[2] = 0xFFFFFFFFu;
         return;
@@ -215,6 +219,7 @@ static void hook_fio_check(void (*original)(void)) {
     if (!g_fio_holding && !g_serving) {
         const psp_cpu_state saved = psp_cpu;
         g_serving = 1;
+        g_server = psp_sched_current_thread();
         const uint32_t out = psp_cpu.r[29] - 64;
         for (int k = 0; k < 64; k++) {
             psp_cpu = saved;

@@ -1,8 +1,10 @@
 
 
 #include "gamelog.h"
+#include "dlc_notice.h"
 #include "logfile.h"
 #include "lifetime.h"
+#include "plus1_version.h"   /* from VERSION (cmake/Version.cmake) */
 
 #include <psprecomp/cpu.h>
 #include <psprecomp/dispatch.h>
@@ -123,7 +125,7 @@ static void emit(const char *line, unsigned repeat) {
         char p[700];
         log_path(p, sizeof p, g_dir, "game_log.txt");
         g_file = log_open_rotated(p);
-        if (g_file) { time_t t = time(NULL); fprintf(g_file, "\n==== session %s", ctime(&t)); }
+        if (g_file) { time_t t = time(NULL); fprintf(g_file, "\n==== session %.24s, InfinityPlus1 " PLUS1_VERSION "\n", ctime(&t)); }
     }
     time_t t = time(NULL);
     struct tm *tm = localtime(&t);
@@ -291,7 +293,7 @@ static void hook_alloc(void (*original)(void)) {
 }
 #endif
 
-static void ms_line(const char *line) { logf_line("[file] %s", line); }
+static void ms_line(const char *line) { logf_line("[file] %s", line); dlc_notice_line(line); }
 static void atrac_line(const char *line) { logf_line("[atrac] %s", line); }
 
 void gamelog_init(const char *exe_dir) {

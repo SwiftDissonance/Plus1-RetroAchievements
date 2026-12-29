@@ -12,14 +12,14 @@ This was vibe-coded with love and care. ♥
 
 - Windows 10 or 11, 64-bit; or 64-bit Linux, the Steam Deck included (see [Linux and Steam Deck](#linux-and-steam-deck)).
 - Your own disc image of *Phantasy Star Portable 2 Infinity* (NPJH-50332): already English-patched, or untranslated plus the English patch file (`.xdelta`).
-- Free space for your disc images plus about 1.5 GB, and at least 1.5 GB of free memory while the game is built. That takes about 3 minutes on a 12-core PC with 16 GB of memory, longer on a smaller one.
+- Free space for your disc images plus about 1.5 GB, and at least 1.5 GB of free memory (3 GB on Linux) while the game is built. That takes about 3 minutes on a 12-core PC with 16 GB of memory, longer on a smaller one.
 - Optional: your own disc image of the US *Phantasy Star Portable 2* (ULUS-10529), for the English voices.
 - Optional: HD Texture Pack and/or DLC from [the PSP2i wiki](https://psp2i.wiki/w/Getting_started) (**Highly recommended!!**). See [Installing Extras](#installing-extras).
 - Optional: PPSSPP, for the [PSP's own fonts](#psp-system-fonts).
 
 ## Installing
 
-Run `InfinityPlus1_Setup.exe` and fill in four boxes:
+Get the setup from the [releases page](https://gitlab.com/rolandhazoto/Plus1/-/releases), run `InfinityPlus1_Setup.exe` and fill in four boxes:
 
 1. **Infinity disc image**
 2. **English patch:** only if your disc is untranslated
@@ -153,6 +153,8 @@ Both packs can be found [here](https://psp2i.wiki/w/Modifications) (the site bre
 
 **It is recommended to do this before starting a save file.**
 
+Without the DLC, a save with DLC items still loads. You just can't use those items until you install it, and the game tells you which folder is missing.
+
 ## PSP system fonts
 
 > Note: [psp2i.wiki](https://psp2i.wiki/w/Modifications) also has a font pack available that looks good if you do not have PPSSPP.
@@ -173,7 +175,7 @@ To use a font of your own instead, put its `.ttf`, `.otf` or `.ttc` file in the 
 
 You need a 64-bit Linux with glibc 2.28 or newer, which includes the Steam Deck. Everything else is as in [Requirements](#requirements).
 
-Download `InfinityPlus1-Setup-linux.sh` and start it:
+Download `InfinityPlus1-Setup-linux.sh` from the [releases page](https://gitlab.com/rolandhazoto/Plus1/-/releases) and start it:
 
 ```bash
 sh InfinityPlus1-Setup-linux.sh

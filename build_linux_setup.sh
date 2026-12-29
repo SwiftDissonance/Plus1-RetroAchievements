@@ -78,6 +78,7 @@ cat "$S/payload/manifest.txt"
 echo "newest glibc: $(objdump -T "$S/InfinityPlus1-Setup" "$S/libSDL3.so.0" "$S/payload/files/server/infinityplus1-server" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
 
 echo "== 5/5 Packing"
+mkdir -p "$ROOT/build"   # a fresh checkout has none (with PLUS1_SETUP_OUT nothing else makes it)
 SH="$ROOT/build/InfinityPlus1-Setup-linux.sh"
 tar -C "$S" --owner=0 --group=0 --numeric-owner --sort=name -cf - . | xz -T0 -6 > "$OUT/payload.tar.xz"
 HEAD="$OUT/header.sh"

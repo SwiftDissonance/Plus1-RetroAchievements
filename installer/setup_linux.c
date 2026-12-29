@@ -46,6 +46,7 @@
 
 #include "discs.h"
 #include "menu.h"            /* menu_image, menu_text: the game menu's font */
+#include "plus1_version.h"   /* from VERSION (port/cmake/Version.cmake) */
 #include "steam_shortcuts.h"
 #include "vcdiff.h"
 #include "voices.h"
@@ -589,7 +590,7 @@ static int install(job *j) {
         const time_t t = time(NULL);
         char when[40];
         strftime(when, sizeof when, "%Y-%m-%d %H:%M", localtime(&t));
-        fprintf(g_logfile, "---- InfinityPlus1-Setup %s (game build %s)\n", when, g_built);
+        fprintf(g_logfile, "---- InfinityPlus1-Setup %s (" PLUS1_VERSION ", game build %s)\n", when, g_built);
     }
     slog(0, "Installing into %s", j->dir);
     snprintf(p, sizeof p, "%s/GameData", j->dir);
@@ -732,7 +733,9 @@ static void draw(void) {
     frame(8, 6, CW - 16, CH - 12, GREY);
     text(18, 14, "INFINITYPLUS1 SETUP", WHITE);
     char sub[160];
-    snprintf(sub, sizeof sub, "GAME BUILD %s. INSTALLS INTO A FOLDER OF ITS OWN.", g_built);
+    const int n = snprintf(sub, sizeof sub, PLUS1_VERSION ", GAME BUILD %s.", g_built);
+    static const char OWN[] = " INSTALLS IN ITS OWN FOLDER.";
+    if (n > 0 && n + (int)strlen(OWN) <= 79) snprintf(sub + n, sizeof sub - (size_t)n, "%s", OWN);   /* 79 fit in the frame */
     text(18 + 22 * 6, 14, sub, DIM);
     static const char *const LABEL[B_N] = { "1 GAME DISC (PSP2 INFINITY)", "2 ENGLISH PATCH (.XDELTA)", "3 US PSP2 DISC (OPTIONAL)", "4 INSTALL FOLDER" };
     int y = 32;
@@ -1053,7 +1056,7 @@ int main(int argc, char **argv) {
         const time_t t = time(NULL);
         char when[40];
         strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", localtime(&t));
-        fprintf(g_wlog, "---- InfinityPlus1-Setup window %s (game build %s)\nlooked for discs in: %s\n", when, g_built, g_setup_dir[0] ? g_setup_dir : "(nowhere)");
+        fprintf(g_wlog, "---- InfinityPlus1-Setup window %s (" PLUS1_VERSION ", game build %s)\nlooked for discs in: %s\n", when, g_built, g_setup_dir[0] ? g_setup_dir : "(nowhere)");
         recheck();
         for (int b = 0; b < B_N; b++) fprintf(g_wlog, "box %d: %s\n       %s\n", b + 1, g_box[b][0] ? g_box[b] : "-", g_msg[b]);
         fflush(g_wlog);

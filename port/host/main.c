@@ -49,6 +49,7 @@ void psp_recomp_register(void);   /* the generated code's dispatch table (gen/re
 #include "cursor_hide.h"
 #include "gamelog.h"
 #include "logfile.h"
+#include "plus1_version.h"   /* from VERSION (cmake/Version.cmake) */
 #include "functrace.h"
 #include "gametrace.h"
 #include "fadelog.h"
@@ -64,6 +65,7 @@ void psp_recomp_register(void);   /* the generated code's dispatch table (gen/re
 #include "notice.h"   /* messages on screen (saves, keys) */
 #include "snapshot.h" /* the snapshot key (d3d11.c) */
 #include "saves.h"    /* save messages; the earlier install's saves copied in */
+#include "dlc_notice.h"
 #include "texture_pack.h" /* texture packs */
 #include "texscale.h"     /* TEXTURE SCALING */
 
@@ -3876,7 +3878,7 @@ static void crash_report(EXCEPTION_POINTERS *ep) {
         fprintf(stderr, "\n==== host exception: report written to %s ====\n", g_crash_path);
         if (freopen(g_crash_path, "a", stderr)) {
             time_t now = time(NULL);
-            fprintf(stderr, "\n==== crash %s", ctime(&now));
+            fprintf(stderr, "\n==== crash %.24s, InfinityPlus1 " PLUS1_VERSION "\n", ctime(&now));
         }
     }
     const EXCEPTION_RECORD *er = ep->ExceptionRecord;
@@ -4653,6 +4655,7 @@ int main(int argc, char **argv) {
     gamelog_init(g_profile);
     if (ini_note[0]) gamelog_note("%s", ini_note);
     saves_init(g_profile);                                     /* saves.c: save messages; <game folder>\NPJH50332 copied in */
+    dlc_notice_init();                                 /* dlc_notice.c: a save with DLC items, their files not installed */
     tpack_init(dir, g_texture_pack);                   /* texture_pack.c: the texture pack, if there is one */
     online_setup(g_profile, dir, g_local_player == 1, gamelog_note);   /* online-core */
     online_set_notice(notice_post_rgb);   /* server-admin: announcements, kicks, refusals on screen */

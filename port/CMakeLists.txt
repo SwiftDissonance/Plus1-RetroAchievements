@@ -5,6 +5,8 @@ project(psp2i C CXX)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
+include(cmake/Version.cmake)   # ../VERSION -> plus1_version.h
+
 set(PSPRECOMP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../psprecomp CACHE PATH "psprecomp toolkit source")
 add_subdirectory(${PSPRECOMP_DIR} psprecomp EXCLUDE_FROM_ALL)
 
@@ -95,7 +97,7 @@ add_executable(psp2i
 )
 # The file is named after the project; the target stays psp2i.
 set_target_properties(psp2i PROPERTIES OUTPUT_NAME InfinityPlus1)
-target_include_directories(psp2i PRIVATE ${PSP2I_GEN_DIR} ${PSPRECOMP_DIR}/tools/allegrexrecomp)
+target_include_directories(psp2i PRIVATE ${PSP2I_GEN_DIR} ${PSPRECOMP_DIR}/tools/allegrexrecomp ${PLUS1_VERSION_DIR})
 target_link_libraries(psp2i PRIVATE psprecomp)
 
 # online-core: Internet Multi Mode through a PSP2i server (docs/protocol.md). ENet is in ../net.
@@ -375,7 +377,7 @@ if(WIN32 AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tools/iso_check.c)
 endif()
 
 # Messages on screen, saves (docs/SAVES.md), texture packs (docs/TEXTURE_PACKS.md) (third_party/xxhash: BSD-2-Clause; third_party/stb: MIT or public domain)
-target_sources(psp2i PRIVATE host/notice.c host/saves.c host/texture_pack.c)
+target_sources(psp2i PRIVATE host/notice.c host/saves.c host/dlc_notice.c host/texture_pack.c)
 # Button prompts follow CIRCLE/CROSS (host/prompts.c; third_party/xxhash)
 target_sources(psp2i PRIVATE host/prompts.c)
 # Texts the fan translation left in Japanese, our own English (host/text_fix.c)
@@ -423,6 +425,13 @@ if(NOT WIN32)
     target_link_libraries(test_camera PRIVATE m)
 endif()
 add_test(NAME test_camera COMMAND test_camera)
+add_executable(test_dlc_notice tests/test_dlc_notice.c host/dlc_notice.c)   # a save's DLC items without their files
+target_include_directories(test_dlc_notice PRIVATE host)
+target_link_libraries(test_dlc_notice PRIVATE psprecomp)
+if(NOT WIN32)
+    target_link_libraries(test_dlc_notice PRIVATE m)
+endif()
+add_test(NAME test_dlc_notice COMMAND test_dlc_notice)
 add_executable(test_list_page tests/test_list_page.c host/list_page.c)   # Square + D-pad pages in the item lists
 target_include_directories(test_list_page PRIVATE host)
 target_link_libraries(test_list_page PRIVATE psprecomp)
@@ -570,7 +579,7 @@ if(NOT WIN32 AND PSP2I_SDL3_TARGET)
     set(_inst ${CMAKE_CURRENT_SOURCE_DIR}/../installer)
     add_executable(plus1_setup ${_inst}/setup_linux.c ${_inst}/vcdiff.c ${_inst}/steam_shortcuts.c
         host/discs.c host/voices_make.c host/menu_font.c)
-    target_include_directories(plus1_setup PRIVATE host ${_inst})
+    target_include_directories(plus1_setup PRIVATE host ${_inst} ${PLUS1_VERSION_DIR})
     target_link_libraries(plus1_setup PRIVATE ${PSP2I_SDL3_TARGET} Threads::Threads)
     set_target_properties(plus1_setup PROPERTIES OUTPUT_NAME InfinityPlus1-Setup BUILD_RPATH "\$ORIGIN" INSTALL_RPATH "\$ORIGIN")
     add_executable(test_steam_shortcuts ${_inst}/tests/test_steam_shortcuts.c ${_inst}/steam_shortcuts.c)

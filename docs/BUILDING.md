@@ -30,6 +30,8 @@ Nothing from the game is in this repository. The game's code is generated from y
 
 After that, `build_port.bat` on its own is enough. Use `regen` again only when you change the recompiler or one of these files in `port\`: `hooks.txt`, `fixes.txt`, `switches.txt`, `fps30.txt`, `siteload.txt`.
 
+The release's name, shown in the logs and the setups, is the one line of `VERSION` at the top of the repository.
+
 ## The other scripts
 
 | Script | What it makes |

@@ -51,6 +51,7 @@
 #include <wchar.h>
 
 #include "payload.h"
+#include "plus1_version.h"   /* from VERSION (port/cmake/Version.cmake) */
 #include "discs.h"
 #include "voices.h"
 #include "vcdiff.h"
@@ -1178,7 +1179,7 @@ static int do_install(const job *j) {
         SYSTEMTIME st;
         GetLocalTime(&st);
         wchar_t l[400];
-        swprintf(l, 400, L"---- InfinityPlus1_Setup %04d-%02d-%02d %02d:%02d (game build %hs)", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, g_hdr.built);
+        swprintf(l, 400, L"---- InfinityPlus1_Setup %04d-%02d-%02d %02d:%02d (%hs, game build %hs)", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, PLUS1_VERSION, g_hdr.built);
         log_to_file(l);
     }
     logw(0, L"Installing into %ls", j->dir);
@@ -1433,7 +1434,7 @@ static int base_height(void) {
 static void create_controls(void) {
     wchar_t desc[400];
     g_title = mk(L"STATIC", L"\x221E+1 \x2014 Setup", SS_NOPREFIX, 0, 0, 10, 10, -1, g_big);
-    swprintf(desc, 400, L"Game build %hs. Installs into a folder of its own; nothing else on this PC changes.", g_hdr.built);
+    swprintf(desc, 400, L"%hs, game build %hs. Installs into a folder of its own; nothing else on this PC changes.", PLUS1_VERSION, g_hdr.built);
     g_desc = mk(L"STATIC", desc, SS_LEFT | SS_ENDELLIPSIS | SS_NOPREFIX, 0, 0, 10, 10, -1, g_font);
     static const wchar_t *const labels[NF] = {
         L"1.  Phantasy Star Portable 2 Infinity (.iso): English-patched, or untranslated",

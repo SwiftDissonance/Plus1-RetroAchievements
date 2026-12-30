@@ -58,8 +58,8 @@ install -m 755 "$BUILD/infinityplus1-server" "$BUILD/infinityplus1-gamedata" "$S
 strip "$STAGE/infinityplus1-server" "$STAGE/infinityplus1-gamedata" 2>/dev/null || true
 install -m 755 "$ROOT/tools/linux_server/stop-server.sh" "$STAGE/"
 install -m 644 "$ROOT/tools/linux_server/README.md" "$ROOT/tools/linux_server/infinityplus1-server.service" "$STAGE/"
-# The docs for players and server owners: the same 8 as the Windows setup (build_setup_exe.bat).
-for d in server-admin operator-guide drop-table-rows SAVES TEXTURE_PACKS lockon movement multimode-direct; do
+# The docs for players and server owners: the same 9 as the Windows setup (build_setup_exe.bat).
+for d in server-admin operator-guide drop-table-rows SAVES TEXTURE_PACKS lockon movement multimode-direct retroachievements; do
     install -m 644 "$ROOT/docs/$d.md" "$STAGE/docs/"
 done
 install -m 644 "$ROOT/docs/images/banner.png" "$STAGE/docs/images/"   # the README's banner

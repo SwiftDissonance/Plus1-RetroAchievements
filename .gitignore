@@ -89,6 +89,8 @@ deps/
 local/
 english_voices/
 logs/
+# The RetroAchievements sign-in (a token: as good as a password)
+retroachievements.json
 *.wav
 NPJH50332*/
 

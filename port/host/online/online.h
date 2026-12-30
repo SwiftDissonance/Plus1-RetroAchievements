@@ -47,4 +47,6 @@ void online_move_config(int on, int max_rate, float drift, float turn, int stop_
 /* Every vblank, on the game thread: callbacks and events to the game. */
 void online_vblank(void);
 
+int online_rates_changed(void);   /* 1: a rate of the server we are on is not the game's own (x1) */
+
 #endif

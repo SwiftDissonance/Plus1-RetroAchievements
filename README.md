@@ -6,6 +6,9 @@
 
 This was vibe-coded with love and care. ♥
 
+> [!IMPORTANT]
+> **This is an unofficial fork of [∞+1](https://gitlab.com/rolandhazoto/Plus1) that adds [RetroAchievements](docs/retroachievements.md).** Everything else is rolandhazoto's project. The setups on the original's releases page don't have achievements: build this fork from [its source](docs/BUILDING.md). Please report achievement problems here, not there.
+
 ∞+1 (InfinityPlus1) is a clean-room PC port of *Phantasy Star Portable 2 Infinity* for the Sony PSP, made via static recompilation, with an online server you can host yourself. **THIS DOES NOT INCLUDE THE GAME'S CODE, PICTURES, SOUND, MUSIC, TEXT OR DATA. THE SETUP BUILDS THE GAME ON YOUR PC FROM YOUR OWN DISC IMAGE (THE ISO), DUMPED FROM YOUR OWN DISC. I WILL NOT HELP YOU GET ONE.**
 
 ## Requirements
@@ -106,6 +109,10 @@ The game's files:
 
 > Those saves are encrypted, so this needs the PSP's save-data keys in `keys\psp_keys.txt`. ∞+1 doesn't provide them. Without them the game still saves normally, but only ∞+1 can read its saves. See [docs/SAVES.md](docs/SAVES.md).
 
+**RetroAchievements!** (this fork) - Sign in with your [RetroAchievements](https://retroachievements.org) account and unlock achievements in casual mode as you play.
+
+> Sign in under **F1 > RETROACHIEVEMENTS**. Your disc image has to be one of the [supported files](https://retroachievements.org/game/18762/hashes). See [docs/retroachievements.md](docs/retroachievements.md).
+
 **English voices!** - With the US disc, the story movies, shop clerks, mission cheers and boss sounds are in English. Scenes played in the game's own engine stay Japanese, because the US release never dubbed them.
 
 **HD texture packs!** - Put a PPSSPP texture pack in `GameData\ms\PSP\TEXTURES\NPJH50332` and it is used automatically. [Installing Extras](#installing-extras) has the ones we recommend. See [docs/TEXTURE_PACKS.md](docs/TEXTURE_PACKS.md) for the kinds that work.
@@ -193,7 +200,7 @@ Most of the code and documentation is written by an AI coding agent ([Claude Cod
 
 The project's own code is under the [MIT License](LICENSE); third-party code keeps its own licence (texts in `licenses/` next to the built game), listed in [PROVENANCE.md](PROVENANCE.md). The licence grants nothing for the game. ∞+1 is an independent, non-commercial fan project, not affiliated with or endorsed by SEGA; *Phantasy Star Portable 2 Infinity* and its trademarks belong to their owners.
 
-**Credits:** zmbkilla, the PC port this continues (MIT); sp00nz (sp00nznet), *psprecomp*, the PSP recompiler and runtime (MIT); FFmpeg's ATRAC and H.264 decoders for music and movies (LGPL 2.1 or later, built as their own DLL with its source included); SDL3 (zlib), ENet (MIT), xxHash (BSD-2-Clause), stb (MIT or public domain), Hyllian's xBR for the texture smoothing (MIT), WAMR (Apache-2.0 with LLVM exception), webview and the WebView2 header. Thanks to the PSP2i community for research, documentation and the fan translation, and to Blade for the logo.
+**Credits:** zmbkilla, the PC port this continues (MIT); sp00nz (sp00nznet), *psprecomp*, the PSP recompiler and runtime (MIT); FFmpeg's ATRAC and H.264 decoders for music and movies (LGPL 2.1 or later, built as their own DLL with its source included); SDL3 (zlib), ENet (MIT), xxHash (BSD-2-Clause), stb (MIT or public domain), Hyllian's xBR for the texture smoothing (MIT), WAMR (Apache-2.0 with LLVM exception), webview and the WebView2 header. In this fork: RetroAchievements support powered by RetroAchievements (retroachievements.org), with its rcheevos library (MIT), through elripalda's RecompAchievements SDK, and cJSON (MIT). Thanks to the PSP2i community for research, documentation and the fan translation, and to Blade for the logo.
 
 ## Building From Source
 

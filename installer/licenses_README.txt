@@ -6,7 +6,9 @@ Which licence covers which file (the texts are in this folder)
     xxHash-LICENSE.txt); stb_image (MIT, stb-LICENSE.txt); our own implementation of
     Hyllian's xBR rules for texture scaling (MIT, xBR-Hyllian-LICENSE.txt); WAMR, for .wasm
     plugins (Apache 2.0 with LLVM exceptions, WAMR-LICENSE.txt; its WASI part:
-    WAMR-WASI-LICENSE.txt).
+    WAMR-WASI-LICENSE.txt); for RetroAchievements, the RecompAchievements SDK
+    (RecompAchievements-LICENSE.txt), rcheevos (MIT, rcheevos-LICENSE.txt) and cJSON (MIT,
+    cJSON-LICENSE.txt).
     Windows only: webview (MIT, webview-LICENSE.txt) and Microsoft's WebView2.h (BSD-style,
     WebView2-LICENSE.txt) for "open website", whose page Windows' own Edge WebView2 draws.
 

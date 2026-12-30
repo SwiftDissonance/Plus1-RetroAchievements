@@ -14,6 +14,17 @@ stb/stb_truetype.h   stb_truetype v1.28, the same stb commit; for the game's tex
                      SHA-256 428cfe93520f2aed5e413a220b0db5bba5b17e2ebe5a64e4a8efa9eeeb67ec5f
                      MIT or public domain, the reader's choice (the end of the file)
 
+Vendored for RetroAchievements (port/host/achievements.c, port/cmake/retroachievements), unchanged copies:
+
+recomp_achievements/ RecompAchievements SDK, https://github.com/elripalda/RecompAchievements
+                     (commit 493eca89f4951a6055008bcdba83e00ed39aeae5): its LICENSE, and sdk/include, sdk/src
+                     and sdk/third_party
+                     its own licence (recomp_achievements/LICENSE), which lets an open-source game use the SDK
+                     under the game's licence, here MIT
+  third_party/rcheevos  rcheevos, https://github.com/RetroAchievements/rcheevos
+                     (commit eea6461f172d37d36b0d56568f13a505e0a9fd86), MIT (its LICENSE)
+  third_party/cjson  cJSON, https://github.com/DaveGamble/cJSON, MIT (its LICENSE)
+
 Notice only (no code vendored):
 
 xbr/LICENSE          Hyllian's xBR-lv2 (MIT), https://github.com/libretro/glsl-shaders (xbr/shaders/xbr-lv2.glsl):

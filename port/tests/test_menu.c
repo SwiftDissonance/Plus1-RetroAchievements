@@ -284,6 +284,8 @@ static void test_values(void) {
     menu_update(&m, MI_DOWN, 0); menu_update(&m, 0, 0);
     CHECK(m.sel == MENU_NETWORK);                                   /* test_network has its page */
     menu_update(&m, MI_DOWN, 0); menu_update(&m, 0, 0);
+    CHECK(m.sel == MENU_RA);                                        /* test_achievements.c has its page */
+    menu_update(&m, MI_DOWN, 0); menu_update(&m, 0, 0);
     CHECK(m.sel == MENU_FONT && m.font == 0);
     CHECK(menu_update(&m, MI_RIGHT, 0) == 0 && m.font == 0);
     menu_update(&m, 0, 0);
@@ -902,7 +904,7 @@ static void test_touch_host(void) {
     menu_init(&m, 30, 1);
     CHECK(menu_is_hidden(&m, MENU_TOUCH_COLOR) && menu_is_hidden(&m, MENU_TOUCH_ALPHA));
     menu_hide_none(&m);
-    menu_hide(&m, MENU_GRAPHICS); menu_hide(&m, MENU_HUD); menu_hide(&m, MENU_NETWORK); menu_hide(&m, MENU_MUSIC_VOL);  /* MUSIC is on the AUDIO page */
+    menu_hide(&m, MENU_GRAPHICS); menu_hide(&m, MENU_HUD); menu_hide(&m, MENU_NETWORK); menu_hide(&m, MENU_RA); menu_hide(&m, MENU_MUSIC_VOL);  /* MUSIC is on the AUDIO page */
     menu_hide(&m, MENU_VOICE_VOL); menu_hide(&m, MENU_MOVIE_VOL); menu_hide(&m, MENU_FONT); menu_hide(&m, MENU_EN_VOICES);
     CHECK(menu_update(&m, MI_TOGGLE, 0) == MFX_OPENED && m.sel == MENU_AUDIO);
     menu_update(&m, 0, 0);
@@ -961,7 +963,7 @@ static void test_touch_host(void) {
     CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 11 * 12 + 3) == 0 && m.page == MENU_PAGE_MAIN && m.sel == MENU_CONTROLS);
     menu_box(&m, 480, 272, &x, &y, &bw, &bh);
     row0 = y + 8 + 9 + 8;
-    CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 11 * 5 + 3) == 0 && m.page == MENU_PAGE_CONTROLS);   /* GRAPHICS, HUD, AUDIO, NETWORK, FONT, CONTROLS */
+    CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 11 * 6 + 3) == 0 && m.page == MENU_PAGE_CONTROLS);   /* GRAPHICS, HUD, AUDIO, NETWORK, RETROACHIEVEMENTS, FONT, CONTROLS */
     CHECK(menu_touch(&m, 480, 272, 2, 2) == 0 && m.open && m.page == MENU_PAGE_MAIN);
     CHECK(menu_touch(&m, 480, 272, 2, 2) == MFX_CLOSED && !m.open);
 }
@@ -2032,7 +2034,7 @@ static void test_moves(void) {
         CHECK(m.sel != MENU_PLUGINS && m.sel != MENU_PLUGIN_SETTINGS);
         menu_update(&m, MI_DOWN, 0); menu_update(&m, 0, 0);
     } while (m.sel != MENU_GRAPHICS && ++n < 40);
-    CHECK(n == 9);                                         /* GRAPHICS HUD AUDIO NETWORK FONT CONTROLS TESTS RESTART QUIT CLOSE */
+    CHECK(n == 10);                                        /* GRAPHICS HUD AUDIO NETWORK RETROACHIEVEMENTS FONT CONTROLS TESTS RESTART QUIT CLOSE */
     m.sel = MENU_HUD;                                      /* orange is for a row that waits for a key: none does here */
     static uint32_t px[480 * 272];
     menu_image img = { px, 480, 272, 0 };

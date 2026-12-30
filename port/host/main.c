@@ -39,6 +39,7 @@ void psp_recomp_register(void);   /* the generated code's dispatch table (gen/re
 #include "online/online.h"
 #include "join_prompt.h"
 #include "choice_prompt.h"
+#include "achievements.h"
 #include "boss_fade.h"
 #include "list_page.h"
 #include "camera.h"
@@ -424,6 +425,7 @@ static void draw_overlay_into(menu_image *im) {
     }
 #endif
     plugins_compose(&img);
+    if (!g_menu.hide_hud) ach_draw(&img);
     notice_draw(&img);                                   /* notice.c: saves, keys, texture packs */
     menu_draw(&g_menu, &img, framerate_game_fps(), g_menu_key_name);
     jp_draw(&g_jp, &img);
@@ -1010,6 +1012,9 @@ static void net_to_menu(void) {
 
 static void net_changed(void) {
     switch (g_menu.net_changed) {
+    case MENU_RA_SIGN:
+        ach_from_menu(&g_menu);
+        break;
     case MENU_NET_SERVER:
         online_set_server(g_menu.net_server);
         g_menu.net_saved_sel = 0;   /* it is first in the list now */
@@ -3174,6 +3179,18 @@ static void interp_update(uint64_t vb) {
 #endif
 }
 
+/* RetroAchievements: its rules expect the original game, so they rest while a plugin is on or the
+ * server's rates are not the game's own. */
+static void achievements_step(uint64_t vb) {
+    int plugin = 0;
+    for (int i = 0; i < plugins_count() && !plugin; i++) plugin = plugins_enabled(i);
+    ach_pause(plugin ? ACH_PAUSE_PLUGINS : online_rates_changed() ? ACH_PAUSE_RATES : ACH_PAUSE_NONE);
+    ach_vblank();
+    if (!g_menu.open) return;
+    if (g_menu.page == MENU_PAGE_RA_LIST && vb % 60 == 0) ach_list_refresh();   /* the progress of counted ones */
+    ach_to_menu(&g_menu);
+}
+
 static void on_vblank(void) {
     uint64_t vb = psp_sched_vblank_count();
     online_vblank();   /* online-core: matching and NP callbacks, the room relay */
@@ -3237,6 +3254,7 @@ static void on_vblank(void) {
     }
     apply_script(vb);
     poll_controllers();
+    if (!g_headless) achievements_step(vb);
     menu_step();
     update_camera_stick(vb);
     fps_meter_sample(&g_fpsm, psp_sched_now_us(), psp_display_flips());
@@ -4714,6 +4732,8 @@ int main(int argc, char **argv) {
         g_menu.plugin_enabled = plugins_enabled;
         g_menu.plugin_has_settings = plugins_has_settings;
     }
+    if (g_headless) menu_hide(&g_menu, MENU_RA);
+    else ach_init(g_profile, iso, gamelog_note);       /* achievements.c: RetroAchievements */
     psp_sched_set_vblank_hook(on_vblank);
 
     int rc;
@@ -4729,6 +4749,7 @@ int main(int argc, char **argv) {
         gamelog_note("game: booting the game again (after the website)");
         if (boot_guest(eboot, iso, root, ms_dir, &mi, &argp) != 0) { rc = 1; break; }
         plugins_after_boot();
+        ach_reboot();
         audio_apply();
     }
 
@@ -4738,6 +4759,7 @@ int main(int argc, char **argv) {
     else if (g_quit_at) gamelog_note("exit: QUIT GAME; the game stopped after %llu ms",
                                    (unsigned long long)((psp_sched_now_us() - g_quit_at) / 1000));
 #endif
+    if (!g_headless) ach_shutdown();
     plugins_shutdown();
     tpack_shutdown();                                  /* the texture pack's numbers into the game log */
     report();

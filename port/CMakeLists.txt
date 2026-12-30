@@ -87,6 +87,7 @@ add_executable(psp2i
     host/adhoc_link.c
     host/join_prompt.c
     host/choice_prompt.c
+    host/achievements.c
     host/plugins.c
     host/discs.c
     host/voices.c
@@ -129,6 +130,10 @@ if(PSP2I_WASM_PLUGINS)
     target_link_libraries(psp2i PRIVATE psp2i_wasm)
     target_compile_definitions(psp2i PRIVATE PSP2I_WASM_PLUGINS)
 endif()
+
+# RetroAchievements (host/achievements.c, docs/retroachievements.md)
+add_subdirectory(cmake/retroachievements)
+target_link_libraries(psp2i PRIVATE psp2i_ra)
 
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/plugins/example/example_plugin.c)
     add_library(psp2i_example_plugin SHARED plugins/example/example_plugin.c)
@@ -274,7 +279,10 @@ foreach(d ${PSP2I_LICENSE_DIRS})
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/xbr/LICENSE ${d}/xBR-Hyllian-LICENSE.txt
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/../net/enet/LICENSE ${d}/ENet-LICENSE.txt
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/xxhash/LICENSE ${d}/xxHash-LICENSE.txt
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb/LICENSE ${d}/stb-LICENSE.txt)
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb/LICENSE ${d}/stb-LICENSE.txt
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/recomp_achievements/LICENSE ${d}/RecompAchievements-LICENSE.txt
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/recomp_achievements/third_party/rcheevos/LICENSE ${d}/rcheevos-LICENSE.txt
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/recomp_achievements/third_party/cjson/LICENSE ${d}/cJSON-LICENSE.txt)
     if(PSP2I_WASM_PLUGINS)
         list(APPEND PSP2I_LICENSE_CMDS
             COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/wamr/LICENSE ${d}/WAMR-LICENSE.txt
@@ -407,6 +415,10 @@ else()   # Linux: the same link on POSIX sockets and threads (host/adhoc_link_po
     target_include_directories(adhoc_peer PRIVATE host)
     target_link_libraries(adhoc_peer PRIVATE psprecomp psp2i_net Threads::Threads)
 endif()
+add_executable(test_achievements tests/test_achievements.c host/achievements.c host/notice.c host/menu.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c)   # RetroAchievements against a pretend server
+target_include_directories(test_achievements PRIVATE host ${PLUS1_VERSION_DIR})
+target_link_libraries(test_achievements PRIVATE psprecomp psp2i_ra)
+add_test(NAME test_achievements COMMAND test_achievements)
 add_executable(test_texture_pack tests/test_texture_pack.c host/texture_pack.c host/texscale.c)
 target_include_directories(test_texture_pack PRIVATE host)
 target_link_libraries(test_texture_pack PRIVATE psprecomp)
@@ -481,7 +493,7 @@ if(WIN32)   # the snapshot key (STATUS 6aa): the Direct3D 11 renderer on the GPU
     add_test(NAME test_depth_ties_gl COMMAND test_depth_ties_gl)
 endif()
 if(NOT WIN32)   # Linux: libm and threads, as the game (psprecomp's math, the texture loader's threads)
-    foreach(t test_menu test_saves_import test_texture_pack test_save_list test_list_page test_effect_limit test_bubble_size test_hud_size test_crash_memory)
+    foreach(t test_menu test_achievements test_saves_import test_texture_pack test_save_list test_list_page test_effect_limit test_bubble_size test_hud_size test_crash_memory)
         target_link_libraries(${t} PRIVATE Threads::Threads m)
     endforeach()
 endif()
@@ -510,7 +522,7 @@ if(PSP2I_ZIG_KIT)
         set(_kit_solibs "$<TARGET_FILE:psp2i_atrac>")
         # path>name, as the licenses/ folder names them (psp2i_licenses below; SDL3; psp2i_atrac's own)
         set(_s ${CMAKE_CURRENT_SOURCE_DIR})
-        set(_kit_licenses "${_s}/../LICENSE>PSP2I_Recomp-LICENSE.txt|${PSPRECOMP_DIR}/LICENSE>psprecomp-LICENSE.txt|${PSPRECOMP_DIR}/THIRD_PARTY.txt>psprecomp-THIRD_PARTY.txt|${_s}/third_party/xbr/LICENSE>xBR-Hyllian-LICENSE.txt|${_s}/../net/enet/LICENSE>ENet-LICENSE.txt|${_s}/third_party/xxhash/LICENSE>xxHash-LICENSE.txt|${_s}/third_party/stb/LICENSE>stb-LICENSE.txt|$<TARGET_FILE_DIR:psp2i_atrac>/licenses>")
+        set(_kit_licenses "${_s}/../LICENSE>PSP2I_Recomp-LICENSE.txt|${PSPRECOMP_DIR}/LICENSE>psprecomp-LICENSE.txt|${PSPRECOMP_DIR}/THIRD_PARTY.txt>psprecomp-THIRD_PARTY.txt|${_s}/third_party/xbr/LICENSE>xBR-Hyllian-LICENSE.txt|${_s}/../net/enet/LICENSE>ENet-LICENSE.txt|${_s}/third_party/xxhash/LICENSE>xxHash-LICENSE.txt|${_s}/third_party/stb/LICENSE>stb-LICENSE.txt|${_s}/third_party/recomp_achievements/LICENSE>RecompAchievements-LICENSE.txt|${_s}/third_party/recomp_achievements/third_party/rcheevos/LICENSE>rcheevos-LICENSE.txt|${_s}/third_party/recomp_achievements/third_party/cjson/LICENSE>cJSON-LICENSE.txt|$<TARGET_FILE_DIR:psp2i_atrac>/licenses>")
         if(PSP2I_WASM_PLUGINS)
             string(APPEND _kit_licenses "|${_s}/third_party/wamr/LICENSE>WAMR-LICENSE.txt|${_s}/third_party/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/LICENSE>WAMR-WASI-LICENSE.txt")
         endif()
@@ -524,11 +536,11 @@ if(PSP2I_ZIG_KIT)
         endif()
         set(_kit_linux -DLINUX=ON -DGLIBC=${PSP2I_GLIBC} "-DSOLIBS=${_kit_solibs}" "-DLICENSES=${_kit_licenses}")
     endif()
-    set(_kit_libs "$<TARGET_FILE:psprecomp>|$<TARGET_FILE:psprecomp_crypto>|$<TARGET_FILE:psp2i_enet>|$<TARGET_FILE:psp2i_net>")
+    set(_kit_libs "$<TARGET_FILE:psprecomp>|$<TARGET_FILE:psprecomp_crypto>|$<TARGET_FILE:psp2i_enet>|$<TARGET_FILE:psp2i_net>|$<TARGET_FILE:psp2i_ra>")
     if(PSP2I_WASM_PLUGINS)
         string(APPEND _kit_libs "|$<TARGET_FILE:psp2i_wasm>")
     endif()
-    set(_kit_deps psprecomp psprecomp_crypto psp2i_enet psp2i_net)
+    set(_kit_deps psprecomp psprecomp_crypto psp2i_enet psp2i_net psp2i_ra)
     if(PSP2I_WASM_PLUGINS)
         list(APPEND _kit_deps psp2i_wasm)
     endif()
@@ -565,7 +577,7 @@ if(PSP2I_ZIG_KIT)
     get_target_property(_inc psp2i_hostobj INCLUDE_DIRECTORIES)
     list(FILTER _inc EXCLUDE REGEX "/gen$")
     set_property(TARGET psp2i_hostobj PROPERTY INCLUDE_DIRECTORIES "${_inc}")
-    target_link_libraries(psp2i_hostobj PRIVATE psprecomp psp2i_enet psp2i_net)
+    target_link_libraries(psp2i_hostobj PRIVATE psprecomp psp2i_enet psp2i_net psp2i_ra)
     if(PSP2I_WASM_PLUGINS)
         target_link_libraries(psp2i_hostobj PRIVATE psp2i_wasm)
     endif()

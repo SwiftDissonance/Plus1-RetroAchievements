@@ -215,8 +215,10 @@ static int step_rs(int *step, int dir) {
 
 /* ---- SETTINGS > NETWORK: the text items and their editor ---------------------------------- */
 
+static int is_password(int item) { return item == MENU_NET_PASSWORD || item == MENU_RA_PASSWORD; }
+
 static int is_net_text(int item) {
-    return item == MENU_NET_SERVER || item == MENU_NET_HOST_PORT || item == MENU_NET_JOIN || item == MENU_NET_ACCOUNT || item == MENU_NET_PASSWORD;
+    return item == MENU_RA_USER || item == MENU_RA_PASSWORD || item == MENU_NET_SERVER || item == MENU_NET_HOST_PORT || item == MENU_NET_JOIN || item == MENU_NET_ACCOUNT || item == MENU_NET_PASSWORD;
 }
 
 static char *net_field(menu_state *m, int item, size_t *cap) {
@@ -226,6 +228,8 @@ static char *net_field(menu_state *m, int item, size_t *cap) {
     case MENU_NET_JOIN:      *cap = sizeof m->net_join;   return m->net_join;
     case MENU_NET_ACCOUNT:   *cap = sizeof m->net_account; return m->net_account;
     case MENU_NET_PASSWORD:  *cap = sizeof m->net_password; return m->net_password;
+    case MENU_RA_USER:       *cap = sizeof m->ra_user;     return m->ra_user;
+    case MENU_RA_PASSWORD:   *cap = sizeof m->ra_password; return m->ra_password;
     case MENU_NET_SAVED:     *cap = sizeof m->net_saved_name[0]; return m->net_saved_name[m->net_saved_sel];   /* its name */
     default:                 *cap = 0;                    return NULL;
     }
@@ -233,8 +237,8 @@ static char *net_field(menu_state *m, int item, size_t *cap) {
 
 /* What up/down steps through: a port is digits; an address also letters and . : - [ ] */
 static const char *net_chars(int item) {
-    if (item == MENU_NET_ACCOUNT) return "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
-    if (item == MENU_NET_PASSWORD) return "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.!?@#$%&*+=/:;,'()[] ";
+    if (item == MENU_NET_ACCOUNT || item == MENU_RA_USER) return "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
+    if (is_password(item)) return "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.!?@#$%&*+=/:;,'()[] ";
     return item == MENU_NET_HOST_PORT ? "0123456789" : item == MENU_NET_SAVED ? "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-' "
          : "0123456789.:abcdefghijklmnopqrstuvwxyz-[]";
 }
@@ -243,7 +247,7 @@ static int net_typable(int item, int c) {
     if (item == MENU_NET_HOST_PORT) return c >= '0' && c <= '9';
     if (item == MENU_NET_SAVED) return c >= ' ' && c < 127 && c != '|';   /* a name: spaces too */
     if (item == MENU_NET_ACCOUNT) return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
-    if (item == MENU_NET_PASSWORD) return c >= ' ' && c < 127;   /* any printable character, spaces too */
+    if (is_password(item)) return c >= ' ' && c < 127;   /* any printable character, spaces too */
     return c > ' ' && c < 127;
 }
 
@@ -277,6 +281,7 @@ static int edit_commit(menu_state *m) {
     }
     if (!strcmp(f, m->net_buf)) return 0;
     snprintf(f, cap, "%s", m->net_buf);
+    if (item == MENU_RA_PASSWORD) memset(m->net_buf, 0, sizeof m->net_buf);
     m->net_changed = item;
     if (item == MENU_NET_SAVED) {
         m->net_action = NET_ACT_NAME;
@@ -309,7 +314,7 @@ int menu_char(menu_state *m, int c) {
     switch (c) {
     case MENU_CH_ENTER:     return edit_commit(m);
     case MENU_CH_ESCAPE:    m->net_edit = 0; return 0;
-    case MENU_CH_TAB:       if (m->net_edit == MENU_NET_PASSWORD) m->net_show_pw = !m->net_show_pw; return 0;
+    case MENU_CH_TAB:       if (is_password(m->net_edit)) m->net_show_pw = !m->net_show_pw; return 0;
     case MENU_CH_BACKSPACE: edit_delete(m, m->net_caret - 1); return 0;
     case MENU_CH_DELETE:    edit_delete(m, m->net_caret); return 0;
     case MENU_CH_LEFT:      if (m->net_caret > 0) m->net_caret--; return 0;
@@ -327,7 +332,7 @@ int menu_char(menu_state *m, int c) {
 static int edit_pad(menu_state *m, uint32_t press) {
     if (press & MI_CONFIRM) return edit_commit(m);
     if (press & MI_BACK) { m->net_edit = 0; return 0; }
-    if ((press & MI_SQUARE) && m->net_edit == MENU_NET_PASSWORD) { m->net_show_pw = !m->net_show_pw; return 0; }
+    if ((press & MI_SQUARE) && is_password(m->net_edit)) { m->net_show_pw = !m->net_show_pw; return 0; }
     if (press & MI_ALT) {
         const int n = (int)strlen(m->net_buf);
         edit_delete(m, m->net_caret < n ? m->net_caret : n - 1);
@@ -424,8 +429,13 @@ static int saved_buttons(menu_state *m, uint32_t press, int *fx) {
 static int change(menu_state *m, int dir) {
     switch (m->sel) {
     case MENU_NET_SERVER: case MENU_NET_HOST_PORT: case MENU_NET_JOIN: case MENU_NET_ACCOUNT: case MENU_NET_PASSWORD:
+    case MENU_RA_USER: case MENU_RA_PASSWORD:
         if (dir == 0) edit_start(m, m->sel);
         return 0;
+    case MENU_RA_SIGN:
+        if (dir) return 0;
+        m->net_changed = MENU_RA_SIGN;
+        return MFX_NETWORK;
     case MENU_NET_SAVED: {                     /* left/right pick one, accept uses it */
         const int n = net_pick_n(m);
         if (m->net_saved_sel >= n) m->net_saved_sel = 0;
@@ -560,6 +570,8 @@ int menu_page_of(int item) {
     if (item >= MENU_HUD_SIZE && item <= MENU_HUD_BACK) return MENU_PAGE_HUD;
     if (item >= MENU_MASTER_VOL && item <= MENU_AUDIO_BACK) return MENU_PAGE_AUDIO;
     if (item >= MENU_NET_SERVER && item <= MENU_NETWORK_BACK) return MENU_PAGE_NETWORK;
+    if (item >= MENU_RA_USER && item <= MENU_RA_BACK) return MENU_PAGE_RA;
+    if (item >= MENU_RA_FIRST && item <= MENU_RA_LIST_BACK) return MENU_PAGE_RA_LIST;
     return item >= MENU_PAD_FIRST ? MENU_PAGE_PAD : item >= MENU_KEY_FIRST ? MENU_PAGE_KEYS : item >= MENU_PLUGIN_FIRST ? MENU_PAGE_PLUGINS
          : item >= MENU_FRAME_RATE ? MENU_PAGE_GRAPHICS : item >= MENU_TEST_TICKS ? MENU_PAGE_TESTS
          : item >= MENU_RS_ON ? MENU_PAGE_CONTROLS : MENU_PAGE_MAIN;
@@ -568,21 +580,21 @@ int menu_page_of(int item) {
 static int g_plugin_mode;
 
 static int page_item(int page) {
-    return page == MENU_PAGE_HUD ? MENU_HUD : page == MENU_PAGE_AUDIO ? MENU_AUDIO : page == MENU_PAGE_NETWORK ? MENU_NETWORK : page == MENU_PAGE_TESTS ? MENU_TESTS : page == MENU_PAGE_GRAPHICS ? MENU_GRAPHICS
+    return page == MENU_PAGE_RA ? MENU_RA : page == MENU_PAGE_RA_LIST ? MENU_RA_LIST : page == MENU_PAGE_HUD ? MENU_HUD : page == MENU_PAGE_AUDIO ? MENU_AUDIO : page == MENU_PAGE_NETWORK ? MENU_NETWORK : page == MENU_PAGE_TESTS ? MENU_TESTS : page == MENU_PAGE_GRAPHICS ? MENU_GRAPHICS
          : page == MENU_PAGE_PLUGINS ? (g_plugin_mode ? MENU_PLUGIN_SETTINGS : MENU_PLUGINS)
          : page == MENU_PAGE_KEYS ? MENU_KEYS : page == MENU_PAGE_PAD ? MENU_PAD : MENU_CONTROLS;
 }
-static int parent_page(int page) { return page == MENU_PAGE_KEYS || page == MENU_PAGE_PAD ? MENU_PAGE_CONTROLS : MENU_PAGE_MAIN; }
+static int parent_page(int page) { return page == MENU_PAGE_RA_LIST ? MENU_PAGE_RA : page == MENU_PAGE_KEYS || page == MENU_PAGE_PAD ? MENU_PAGE_CONTROLS : MENU_PAGE_MAIN; }
 
 static int opens_page(int item) {
-    return item == MENU_HUD ? MENU_PAGE_HUD : item == MENU_AUDIO ? MENU_PAGE_AUDIO : item == MENU_NETWORK ? MENU_PAGE_NETWORK : item == MENU_CONTROLS ? MENU_PAGE_CONTROLS : item == MENU_TESTS ? MENU_PAGE_TESTS
+    return item == MENU_RA ? MENU_PAGE_RA : item == MENU_RA_LIST ? MENU_PAGE_RA_LIST : item == MENU_HUD ? MENU_PAGE_HUD : item == MENU_AUDIO ? MENU_PAGE_AUDIO : item == MENU_NETWORK ? MENU_PAGE_NETWORK : item == MENU_CONTROLS ? MENU_PAGE_CONTROLS : item == MENU_TESTS ? MENU_PAGE_TESTS
          : item == MENU_GRAPHICS ? MENU_PAGE_GRAPHICS
          : item == MENU_PLUGINS || item == MENU_PLUGIN_SETTINGS ? MENU_PAGE_PLUGINS
          : item == MENU_KEYS ? MENU_PAGE_KEYS : item == MENU_PAD ? MENU_PAGE_PAD : -1;
 }
 
 static int is_back(int item) {
-    return item == MENU_HUD_BACK || item == MENU_AUDIO_BACK || item == MENU_NETWORK_BACK || item == MENU_CONTROLS_BACK || item == MENU_TESTS_BACK || item == MENU_GRAPHICS_BACK
+    return item == MENU_RA_BACK || item == MENU_RA_LIST_BACK || item == MENU_HUD_BACK || item == MENU_AUDIO_BACK || item == MENU_NETWORK_BACK || item == MENU_CONTROLS_BACK || item == MENU_TESTS_BACK || item == MENU_GRAPHICS_BACK
         || item == MENU_PLUGINS_BACK || item == MENU_KEYS_BACK || item == MENU_PAD_BACK;
 }
 
@@ -607,12 +619,17 @@ static int plugin_rows(const menu_state *m) {
     return n <= 0 ? 1 : n < MENU_PLUGIN_ROWS ? n : MENU_PLUGIN_ROWS;
 }
 
+static int is_ra_row(int item) { return item >= MENU_RA_FIRST && item < MENU_RA_LIST_BACK; }
+static int ra_rows(const menu_state *m) { return m->ra_n <= 0 ? 1 : m->ra_n < MENU_RA_ROWS ? m->ra_n : MENU_RA_ROWS; }
+
 static int shown(const menu_state *m, int item) {
+    if (is_ra_row(item) && item - MENU_RA_FIRST >= ra_rows(m)) return 0;
     if (is_plugin_row(item) && item - MENU_PLUGIN_FIRST >= plugin_rows(m)) return 0;
     return !m->hidden[item] && menu_page_of(item) == m->page;
 }
 
 static void open_page(menu_state *m, int item) {
+    if (item == MENU_RA_LIST) m->ra_first = 0;
     if (item == MENU_PLUGINS || item == MENU_PLUGIN_SETTINGS) {
         m->plugin_mode = item == MENU_PLUGIN_SETTINGS;
         g_plugin_mode = m->plugin_mode;
@@ -626,6 +643,19 @@ static void go_page(menu_state *m, int page, int sel) {
     if (sel >= 0) { m->sel = sel; return; }
     m->sel = 0;
     while (m->sel < MENU_ITEMS - 1 && !shown(m, m->sel)) m->sel++;
+}
+
+void menu_ra_signed_in(menu_state *m, int in) {
+    if (m->page == MENU_PAGE_RA_LIST) {            /* the list can get shorter (another account) */
+        if (m->ra_first > m->ra_n - ra_rows(m)) m->ra_first = m->ra_n > ra_rows(m) ? m->ra_n - ra_rows(m) : 0;
+        if (is_ra_row(m->sel) && !shown(m, m->sel)) m->sel = MENU_RA_FIRST;
+    }
+    if (in == m->ra_in) return;
+    m->ra_in = in;
+    m->hidden[MENU_RA_USER] = m->hidden[MENU_RA_PASSWORD] = in != 0;
+    if (!in) return;
+    if (m->net_edit == MENU_RA_USER || m->net_edit == MENU_RA_PASSWORD) m->net_edit = 0;
+    if (m->sel == MENU_RA_USER || m->sel == MENU_RA_PASSWORD) m->sel = MENU_RA_SIGN;
 }
 
 int menu_update(menu_state *m, uint32_t held, uint32_t latched) {
@@ -675,6 +705,11 @@ int menu_update(menu_state *m, uint32_t held, uint32_t latched) {
         const int row = m->sel - MENU_PLUGIN_FIRST, rows = plugin_rows(m);
         if (step > 0 && row == rows - 1 && m->plugin_first + rows < plugin_count(m)) { m->plugin_first++; step = 0; }
         else if (step < 0 && row == 0 && m->plugin_first > 0) { m->plugin_first--; step = 0; }
+    }
+    if (step && is_ra_row(m->sel)) {               /* the same: the list scrolls under the selection */
+        const int row = m->sel - MENU_RA_FIRST, rows = ra_rows(m);
+        if (step > 0 && row == rows - 1 && m->ra_first + rows < m->ra_n) { m->ra_first++; step = 0; }
+        else if (step < 0 && row == 0 && m->ra_first > 0) { m->ra_first--; step = 0; }
     }
     if (step)
         do m->sel = (m->sel + step + MENU_ITEMS) % MENU_ITEMS;
@@ -831,7 +866,7 @@ int menu_touch(menu_state *m, int w, int h, int x, int y) {
     if (is_back(item)) { go_page(m, parent_page(m->page), page_item(m->page)); return 0; }
     if (is_pad_row(item)) m->pad_col = x >= x0 + VALUE_X + COL2 - CELL_W;
     if (is_binding(item)) m->key_col = x >= x0 + VALUE_X + COL2 - CELL_W;
-    if (is_editor(item) || is_net_text(item)) return change(m, 0);
+    if (is_editor(item) || is_net_text(item) || item == MENU_RA_SIGN) return change(m, 0);
     return change(m, x < x0 + VALUE_X + 30 ? -1 : 1);
 }
 
@@ -886,9 +921,14 @@ void menu_draw(const menu_state *m, menu_image *img, int game_fps, const char *h
         snprintf(plugins_title, sizeof plugins_title, "%s (%d-%d OF %d)", ptitle, m->plugin_first + 1,
                  m->plugin_first + plugin_rows(m), pcount);
     else snprintf(plugins_title, sizeof plugins_title, "%s", ptitle);
+    char ra_title[64] = "RETROACHIEVEMENTS > ACHIEVEMENTS";
+    if (m->ra_n > MENU_RA_ROWS)
+        snprintf(ra_title, sizeof ra_title, "ACHIEVEMENTS (%d-%d OF %d)", m->ra_first + 1, m->ra_first + ra_rows(m), m->ra_n);
     menu_text(img, x0 + 10, y, m->page == MENU_PAGE_AUDIO ? "SETTINGS > AUDIO"
                              : m->page == MENU_PAGE_HUD ? "SETTINGS > HUD"
                              : m->page == MENU_PAGE_NETWORK ? "SETTINGS > NETWORK"
+                             : m->page == MENU_PAGE_RA ? "SETTINGS > RETROACHIEVEMENTS"
+                             : m->page == MENU_PAGE_RA_LIST ? ra_title
                              : m->page == MENU_PAGE_CONTROLS ? "SETTINGS > CONTROLS"
                              : m->page == MENU_PAGE_KEYS ? "SETTINGS > CONTROLS > KEYBOARD/MOUSE"
                              : m->page == MENU_PAGE_PAD ? "SETTINGS > CONTROLS > CONTROLLER"
@@ -904,6 +944,8 @@ void menu_draw(const menu_state *m, menu_image *img, int game_fps, const char *h
         [MENU_NET_ACCOUNT] = "ACCOUNT", [MENU_NET_PASSWORD] = "PASSWORD",
         [MENU_NET_HOST_PORT] = "HOST PORT", [MENU_NET_JOIN] = "JOIN ADDRESS",
         [MENU_NETWORK_BACK] = "BACK",
+        [MENU_RA] = "RETROACHIEVEMENTS", [MENU_RA_USER] = "USER NAME", [MENU_RA_PASSWORD] = "PASSWORD", [MENU_RA_SIGN] = "SIGN IN",
+        [MENU_RA_LIST] = "ACHIEVEMENTS", [MENU_RA_BACK] = "BACK", [MENU_RA_LIST_BACK] = "BACK",
         [MENU_EN_VOICES] = "ENGLISH VOICES",
         [MENU_FONT] = "FONT", [MENU_CONTROLS] = "CONTROLS", [MENU_TESTS] = "TESTS", [MENU_EXTRACT_MODELS] = "EXTRACT MODELS", [MENU_LOAD_MODELS] = "LOAD MODELS", [MENU_PLUGINS] = "PLUGINS", [MENU_PLUGIN_SETTINGS] = "PLUGIN SETTINGS", [MENU_RESTART] = "RESTART GAME", [MENU_QUIT] = "QUIT GAME", [MENU_CLOSE] = "CLOSE",
         [MENU_PSN_MISSIONS] = "AD HOC PSN MISSIONS", [MENU_PLUGINS_BACK] = "BACK",
@@ -990,13 +1032,17 @@ void menu_draw(const menu_state *m, menu_image *img, int game_fps, const char *h
         const int n = (int)strlen(m->net_buf);
         if (m->net_caret >= NET_COLS) edit_from = m->net_caret - (NET_COLS - 1);
         snprintf(nedit, sizeof nedit, "%.*s", NET_COLS, m->net_buf + (edit_from < n ? edit_from : n));
-        if (m->net_edit == MENU_NET_PASSWORD && !m->net_show_pw)   /* masked while typing too, unless shown */
+        if (is_password(m->net_edit) && !m->net_show_pw)   /* masked while typing too, unless shown */
             for (char *c = nedit; *c; c++) *c = '*';
         snprintf(nacct, sizeof nacct, "%s", m->net_account[0] ? m->net_account : "(NONE: A GUEST)");
         const int pn = (int)strlen(m->net_password);
         if (!pn) snprintf(npw, sizeof npw, "(NONE)");
         else { memset(npw, '*', (size_t)(pn < NET_COLS ? pn : NET_COLS)); npw[pn < NET_COLS ? pn : NET_COLS] = '\0'; }
     }
+    char ruser[NET_COLS + 1], rpw[NET_COLS + 1];
+    snprintf(ruser, sizeof ruser, "%.*s", NET_COLS, m->ra_user[0] ? m->ra_user : "(NONE)");
+    snprintf(rpw, sizeof rpw, "%.*s", (int)strlen(m->ra_password), "************************");
+    if (!m->ra_password[0]) snprintf(rpw, sizeof rpw, "(NONE)");
     char dz[16];
     if (m->deadzone) snprintf(dz, sizeof dz, "< %d%% >", menu_deadzone_pct(m));
     else snprintf(dz, sizeof dz, "< DEFAULT >");
@@ -1004,10 +1050,21 @@ void menu_draw(const menu_state *m, menu_image *img, int game_fps, const char *h
         if (!shown(m, i)) continue;
         const uint32_t col = (m->key_wait && i == m->key_wait) || (m->pad_wait && i == m->pad_wait) ? ORANGE : i == m->sel ? YELLOW : WHITE;
         if (i == m->sel) menu_text(img, x0 + 10, y, ">", col);
+        if (is_ra_row(i)) {                               /* an achievement: the whole width, its points at the right */
+            menu_ra_row a;
+            if (m->ra_n > 0 && m->ra_row && m->ra_row(m->ra_first + i - MENU_RA_FIRST, &a)) {
+                snprintf(line, sizeof line, "%s %.34s", a.unlocked ? "[X]" : "[ ]", a.title);
+                menu_text(img, x0 + 22, y, line, i == m->sel ? col : a.unlocked ? 0x80FF80u : WHITE);
+                snprintf(line, sizeof line, "%u", a.points);
+                menu_text(img, x0 + bw - 10 - menu_text_width(line), y, line, col);
+            } else menu_text(img, x0 + 22, y, m->ra_in ? "NO ACHIEVEMENTS TO SHOW" : "SIGN IN TO SEE THEM", col);
+            y += ROW_H;
+            continue;
+        }
         char pname[24];
         const int pk = is_plugin_row(i) ? plugin_at(m, m->plugin_first + i - MENU_PLUGIN_FIRST) : -1;
         if (is_plugin_row(i)) snprintf(pname, sizeof pname, "%.18s", !pcount ? (m->plugin_mode ? "NO PLUGIN SETTINGS" : "NO PLUGINS") : pk >= 0 && m->plugin_label ? m->plugin_label(pk) : "?");
-        menu_text(img, x0 + 22, y, is_plugin_row(i) ? pname : NAMES[i], col);
+        menu_text(img, x0 + 22, y, is_plugin_row(i) ? pname : i == MENU_RA_SIGN && m->ra_in ? "SIGN OUT" : NAMES[i], col);
         const char *v = i == MENU_FRAME_RATE ? (m->fps == 120 ? (m->interp ? "< 120 FPS >" : "< 120 FPS EXPERIMENTAL >")
                                                 : m->fps == 60 ? "< 60 FPS >" : "< 30 FPS >")
                       : i == MENU_INTERP ? (m->interp ? "< ON >" : "< OFF >")
@@ -1025,7 +1082,8 @@ void menu_draw(const menu_state *m, menu_image *img, int game_fps, const char *h
                       : m->net_edit && i == m->net_edit ? nedit
                       : i == MENU_NET_SERVER ? nsrv : i == MENU_NET_JOIN ? njoin : i == MENU_NET_HOST_PORT ? nport
                       : i == MENU_NET_SAVED ? nsaved : i == MENU_NET_ACCOUNT ? nacct : i == MENU_NET_PASSWORD ? npw
-                      : i == MENU_GRAPHICS || i == MENU_HUD || i == MENU_AUDIO || i == MENU_NETWORK || i == MENU_PLUGINS || i == MENU_PLUGIN_SETTINGS ? ">"
+                      : i == MENU_RA_USER ? ruser : i == MENU_RA_PASSWORD ? rpw : i == MENU_RA_SIGN ? m->ra_who : i == MENU_RA_LIST ? m->ra_state
+                      : i == MENU_GRAPHICS || i == MENU_HUD || i == MENU_AUDIO || i == MENU_NETWORK || i == MENU_RA || i == MENU_PLUGINS || i == MENU_PLUGIN_SETTINGS ? ">"
                       : is_plugin_row(i) ? (pk >= 0 && pk < m->plugin_n ? (m->plugin_mode ? ">" : m->plugin_enabled && m->plugin_enabled(pk) ? "< ON >" : "< OFF >") : "")
                       : i == MENU_TEST_TICKS ? (m->test_ticks ? "< ON >" : "< OFF >")
                       : i == MENU_TEST_LOGIC ? (m->test_logic ? "< ON >" : "< OFF >")
@@ -1098,6 +1156,28 @@ void menu_draw(const menu_state *m, menu_image *img, int game_fps, const char *h
         menu_text(img, x0 + 10, y, m->net_edit ? "OR TYPE.  ENTER: OK  ESC: CANCEL"
                                  : acct ? "EMPTY: A GUEST (IF THE SERVER LETS GUESTS IN)"
                                         : "INTERNET-MULTI MODE OR MULTI MODE", m->net_edit ? ORANGE : GREY);
+        y += CELL_H + 4;
+    } else if (m->page == MENU_PAGE_RA) {
+        menu_text(img, x0 + 10, y, !m->net_edit ? "POWERED BY RETROACHIEVEMENTS"
+                                 : is_password(m->net_edit) ? "UP/DOWN: CHANGE  SQUARE/TAB: SHOW"
+                                                            : "UP/DOWN: CHANGE  L/R: MOVE  TRIANGLE: DELETE", m->net_edit ? ORANGE : GREY);
+        y += CELL_H + 2;
+        menu_text(img, x0 + 10, y, m->net_edit ? "OR TYPE.  ENTER: OK  ESC: CANCEL" : "(RETROACHIEVEMENTS.ORG)  CASUAL MODE", m->net_edit ? ORANGE : GREY);
+        y += CELL_H + 4;
+    } else if (m->page == MENU_PAGE_RA_LIST) {            /* the picked one's description, on two lines */
+        menu_ra_row a;
+        const int cols = (BOX_W - 20) / CELL_W;
+        char d[256] = "";
+        if (is_ra_row(m->sel) && m->ra_n > 0 && m->ra_row && m->ra_row(m->ra_first + m->sel - MENU_RA_FIRST, &a))
+            snprintf(d, sizeof d, "%.24s%s%.200s", a.progress, a.progress[0] ? "  " : "", a.desc);
+        int n = (int)strlen(d);
+        if (n > cols) { n = cols; while (n > cols / 2 && d[n] != ' ') n--; }
+        snprintf(line, sizeof line, "%.*s", n, d);
+        menu_text(img, x0 + 10, y, line, GREY);
+        y += CELL_H + 2;
+        const char *rest = d + n + (d[n] == ' ');
+        snprintf(line, sizeof line, (int)strlen(rest) > cols ? "%.*s.." : "%.*s", (int)strlen(rest) > cols ? cols - 2 : cols, rest);
+        menu_text(img, x0 + 10, y, line, GREY);
         y += CELL_H + 4;
     } else if (m->page == MENU_PAGE_HUD && m->sel == MENU_HIDE_HUD) {
         menu_text(img, x0 + 10, y, "FOR A CLEAN PICTURE. SHOWN AT EVERY START", GREY);

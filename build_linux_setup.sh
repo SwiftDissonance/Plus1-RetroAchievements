@@ -60,7 +60,7 @@ cp "$ZIGTAR" "$S/payload/"
 install -m 644 "$ROOT/README.md" "$ROOT/LICENSE" "$ROOT/PROVENANCE.md" "$S/payload/files/"
 install -m 644 "$ROOT/docs/images/banner.png" "$S/payload/files/docs/images/"
 install -m 644 "$ROOT/installer/licenses_README.txt" "$S/payload/files/licenses/README.txt"
-for d in BUILDING server-admin operator-guide drop-table-rows SAVES TEXTURE_PACKS lockon movement multimode-direct; do
+for d in BUILDING server-admin operator-guide drop-table-rows SAVES TEXTURE_PACKS lockon movement multimode-direct retroachievements; do
     install -m 644 "$ROOT/docs/$d.md" "$S/payload/files/docs/"
 done
 install -m 644 "$ROOT/installer/keys_README.txt" "$S/payload/files/keys/README.txt"

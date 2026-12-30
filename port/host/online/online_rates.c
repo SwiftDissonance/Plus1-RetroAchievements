@@ -139,6 +139,11 @@ static void hook_add_type_points(void (*original)(void)) {
     if (psp_cpu.r[reg] == (uint32_t)amount) psp_cpu.r[reg] = now;
 }
 
+int online_rates_changed(void) {
+    for (int i = 0; i < OC_RATES; i++) if (oc_rate(i) != 1000u) return 1;
+    return 0;
+}
+
 void online_rates_hooks(void) {
     psp_hook_set(FN_ADD_TP, hook_add_type_points);
     psp_hook_set(FN_ADD_EXP, hook_add_exp);

@@ -18,8 +18,14 @@ Every part of ∞+1, who made it, and its licence. The licence texts are next to
 | `port/third_party/xxhash/` | [xxHash](https://github.com/Cyan4973/xxHash) 0.8.4 | Yann Collet | BSD 2-Clause |
 | `port/third_party/stb/` | [stb](https://github.com/nothings/stb): `stb_image.h` 2.34 | Sean Barrett | MIT or public domain |
 | `port/third_party/xbr/` | the notice for the xBR texture smoothing: our own code, following Hyllian's shader | Hyllian | MIT |
+| `port/third_party/recomp_achievements/` | the [RecompAchievements](https://github.com/elripalda/RecompAchievements) SDK (commit `493eca8`), for RetroAchievements; unchanged | Ripalda | its own licence, which lets an open-source game use it under the game's licence: here MIT |
+| `port/third_party/recomp_achievements/third_party/rcheevos/` | [rcheevos](https://github.com/RetroAchievements/rcheevos) (commit `eea6461`) | RetroAchievements | MIT |
+| `port/third_party/recomp_achievements/third_party/cjson/` | [cJSON](https://github.com/DaveGamble/cJSON) | Dave Gamble and contributors | MIT |
+| `port/host/achievements.c`, `.h`, `port/cmake/retroachievements/` | RetroAchievements in the game, and its settings pages | this fork | MIT |
 
 The commits named above are the original authors' versions; whatever differs from them is this project's.
+
+This repository is a fork of [∞+1](https://gitlab.com/rolandhazoto/Plus1) (commit `2c05d2c`), which "this project" means above. The fork adds RetroAchievements.
 
 ## Downloaded for a build
 

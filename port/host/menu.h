@@ -21,11 +21,14 @@ enum {
 };
 
 #define MENU_PLUGIN_ROWS 12
+#define MENU_RA_ROWS 12
 enum { MENU_GRAPHICS, MENU_HUD,
        MENU_HUD_SIZE, MENU_HIDE_HUD, MENU_MULTIPLIERS, MENU_TIMER, MENU_BUBBLES, MENU_HUD_BACK,
        MENU_AUDIO,
        MENU_MASTER_VOL, MENU_MUSIC_VOL, MENU_VOICE_VOL, MENU_MOVIE_VOL, MENU_SFX_VOL, MENU_ATTENUATION, MENU_EN_VOICES, MENU_AUDIO_BACK,
        MENU_NETWORK, MENU_NET_SERVER, MENU_NET_ACCOUNT, MENU_NET_PASSWORD, MENU_NET_SAVED, MENU_NET_HOST_PORT, MENU_NET_JOIN, MENU_PSN_MISSIONS, MENU_NETWORK_BACK,
+       MENU_RA, MENU_RA_USER, MENU_RA_PASSWORD, MENU_RA_SIGN, MENU_RA_LIST, MENU_RA_BACK,
+       MENU_RA_FIRST, MENU_RA_LIST_BACK = MENU_RA_FIRST + MENU_RA_ROWS,
        MENU_FONT, MENU_CONTROLS, MENU_TESTS, MENU_PLUGINS, MENU_PLUGIN_SETTINGS, MENU_RESTART, MENU_QUIT, MENU_CLOSE,
        MENU_RS_ON, MENU_RS_SPEED, MENU_RS_SPEED_Y, MENU_DEADZONE, MENU_MOUSE_CAM, MENU_KEYS, MENU_PAD, MENU_SWAP_OC, MENU_PC_TYPING, MENU_LOCKON, MENU_TOUCH_COLOR, MENU_TOUCH_ALPHA, MENU_CONTROLS_BACK,
        MENU_TEST_TICKS, MENU_TEST_LOGIC, MENU_TESTS_BACK,
@@ -35,7 +38,7 @@ enum { MENU_GRAPHICS, MENU_HUD,
        MENU_KEY_FIRST, MENU_KEYS_RESET = MENU_KEY_FIRST + 17, MENU_KEYS_BACK,
        MENU_PAD_FIRST, MENU_PAD_RESET = MENU_PAD_FIRST + PADR_N, MENU_PAD_BACK,
        MENU_ITEMS };
-enum { MENU_PAGE_MAIN, MENU_PAGE_CONTROLS, MENU_PAGE_TESTS, MENU_PAGE_GRAPHICS, MENU_PAGE_KEYS, MENU_PAGE_PAD, MENU_PAGE_PLUGINS, MENU_PAGE_AUDIO, MENU_PAGE_NETWORK, MENU_PAGE_HUD };
+enum { MENU_PAGE_MAIN, MENU_PAGE_CONTROLS, MENU_PAGE_TESTS, MENU_PAGE_GRAPHICS, MENU_PAGE_KEYS, MENU_PAGE_PAD, MENU_PAGE_PLUGINS, MENU_PAGE_AUDIO, MENU_PAGE_NETWORK, MENU_PAGE_HUD, MENU_PAGE_RA, MENU_PAGE_RA_LIST };
 
 int menu_page_of(int item);
 
@@ -118,7 +121,8 @@ enum {
 
 /* SETTINGS > NETWORK changed something: net_changed says which item (MENU_NET_SERVER,
    MENU_NET_ACCOUNT, MENU_NET_PASSWORD (the account of the Internet server shown),
-   MENU_NET_HOST_PORT, MENU_NET_JOIN, MENU_NET_SAVED with net_action and net_target); the caller saves it. Bit 31: every other bit is taken. */
+   MENU_NET_HOST_PORT, MENU_NET_JOIN, MENU_NET_SAVED with net_action and net_target); the caller saves it.
+   SETTINGS > RETROACHIEVEMENTS uses it too: MENU_RA_SIGN (sign in or out), and MENU_RA_USER, MENU_RA_PASSWORD (typed: nothing to do). Bit 31: every other bit is taken. */
 #define MFX_NETWORK ((int)0x80000000u)
 
 #define NET_TEXT  64   /* an address field, NUL included */
@@ -129,6 +133,9 @@ enum { NET_ACT_NAME = 1, NET_ACT_DELETE };   /* net_action, with net_changed == 
 
 #define FPS_60_EXPERIMENTAL  61
 #define FPS_120_EXPERIMENTAL 121
+
+/* One achievement for SETTINGS > RETROACHIEVEMENTS > ACHIEVEMENTS (achievements.c). */
+typedef struct { const char *title, *desc, *progress; unsigned points; int unlocked; } menu_ra_row;
 
 typedef struct {
     int      open;
@@ -216,6 +223,14 @@ typedef struct {
     int      net_edit;                      /* the text item being edited, 0 = none */
     char     net_buf[NET_TEXT];             /* its text while editing */
     int      net_caret;
+    /* SETTINGS > RETROACHIEVEMENTS (set by the caller, achievements.c) */
+    char     ra_user[NET_TEXT];             /* typed; the password is wiped once it was used */
+    char     ra_password[NET_TEXT];
+    int      ra_in;                         /* signed in: no name and password rows, SIGN OUT (menu_ra_signed_in) */
+    char     ra_who[26];                    /* SIGN IN/OUT's value: who, or what is going on */
+    char     ra_state[26];                  /* ACHIEVEMENTS' value: "3 OF 40 >" */
+    int      ra_n, ra_first;                /* the list: how many, the first one shown */
+    int      (*ra_row)(int i, menu_ra_row *out);   /* 0: no such row */
     uint8_t  hidden[MENU_ITEMS];
 
     uint32_t prev;
@@ -228,6 +243,8 @@ void menu_init(menu_state *m, int fps, int show_fps);
 void menu_hide(menu_state *m, int item);
 void menu_hide_none(menu_state *m);
 int  menu_is_hidden(const menu_state *m, int item);
+
+void menu_ra_signed_in(menu_state *m, int in);   /* once a frame; nothing happens while it stays the same */
 
 float menu_rs_speed(const menu_state *m);
 float menu_rs_speed_y(const menu_state *m);

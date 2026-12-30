@@ -57,7 +57,7 @@ if errorlevel 1 goto failed
 echo.
 echo == 5/5 InfinityPlus1_Setup.exe ==
 rem README.md and every file it links to, at the same paths (build_linux_setup.sh packs the same);
-rem docs\: the 8 docs for players and server owners, and BUILDING (not protocol);
+rem docs\: the 9 docs for players and server owners, and BUILDING (not protocol);
 rem tools\: the ones that run from an install (the others are for building).
 rem The console server goes in the install's server\ folder (prod\server\ is otherwise left out: the
 rem server window's own files at run time), so players don't take it for the window.
@@ -73,6 +73,7 @@ set "Z=build\tools\zig"
     --file "docs\drop-table-rows.md" docs/drop-table-rows.md --file "docs\SAVES.md" docs/SAVES.md ^
     --file "docs\TEXTURE_PACKS.md" docs/TEXTURE_PACKS.md --file "docs\lockon.md" docs/lockon.md ^
     --file "docs\movement.md" docs/movement.md --file "docs\multimode-direct.md" docs/multimode-direct.md ^
+    --file "docs\retroachievements.md" docs/retroachievements.md ^
     --file "tools\local_players.ps1" tools/local_players.ps1 --file "tools\find_discs.ps1" tools/find_discs.ps1 ^
     --file "tools\find_ppsspp_fonts.ps1" tools/find_ppsspp_fonts.ps1 ^
     --file "%Z%\LICENSE" licenses/zig.txt --file "%Z%\lib\libcxx\LICENSE.TXT" licenses/libc++.txt ^

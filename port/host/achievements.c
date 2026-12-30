@@ -1,6 +1,7 @@
 /* RetroAchievements in casual mode (achievements.h). MIT License (see LICENSE at the repository root). */
 #include "achievements.h"
 
+#include "badges.h"
 #include "notice.h"
 #include "plus1_version.h"
 #include "ui.h"
@@ -41,7 +42,13 @@ static void nap(void) { const struct timespec t = { 0, 10000000 }; nanosleep(&t,
 #define POPS 8
 #define POP_MS 6500u
 
-typedef struct { char title[80], desc[200], progress[24]; unsigned points; int unlocked; } ach_row;
+/* The SDK's own requests (its rl_ra_http.c; WinHTTP, or the system's libcurl): the pictures go the same way. */
+void rl__ra_http_builtin(const char *url, const char *post_data, const char *content_type,
+                         const char *user_agent, rl_ra_http_done_fn done, void *token, void *ud);
+static rl_ra_http_fn g_fetch = rl__ra_http_builtin;
+void ach_fetch_with(rl_ra_http_fn fetch) { g_fetch = fetch; }
+
+typedef struct { char title[80], desc[200], progress[24], badge[200]; unsigned points; int unlocked; } ach_row;
 
 static struct {
     int      on;                  /* rl_ra_enable took it */
@@ -54,7 +61,7 @@ static struct {
     int      waiting;             /* the remembered sign-in had no connection: the SDK tries it again every minute */
     char     last_bad[200];       /* the last failure shown: the retries, one a minute, do not repeat it */
     uint64_t unlock_at;
-    struct { char title[100], text[200]; unsigned points; } pop[POPS];   /* unlocks to show, one after another */
+    struct { char title[100], text[200], badge[200]; unsigned points; } pop[POPS];   /* unlocks to show, one after another */
     int      pops;
     uint64_t pop_at;              /* since when the first one shows */
     char     progress[64];
@@ -122,6 +129,7 @@ static void list_one(const rl_ra_achievement_t *a, void *ud) {
     ach_ascii(a->title, r->title, sizeof r->title);
     ach_ascii(a->description, r->desc, sizeof r->desc);
     ach_ascii(a->progress, r->progress, sizeof r->progress);
+    snprintf(r->badge, sizeof r->badge, "%s", a->image_url ? a->image_url : "");
     r->points = a->points;
     r->unlocked = a->unlocked;
     A.unlocked += a->unlocked != 0;
@@ -139,8 +147,12 @@ static int menu_row(int i, menu_ra_row *out) {
     out->progress = A.row[i].progress;
     out->points = A.row[i].points;
     out->unlocked = A.row[i].unlocked;
+    out->id = i;
     return 1;
 }
+
+static const uint32_t *menu_badge(int id) { return id >= 0 && id < A.n ? badge_get(A.row[id].badge) : NULL; }
+int ach_badges(void) { return badge_step(); }
 
 /* ---- messages ------------------------------------------------------------ */
 
@@ -190,6 +202,8 @@ static void on_notice(const rl_ra_notice_t *n, void *ud) {
         }
         snprintf(A.pop[A.pops].title, sizeof A.pop[0].title, "%s", title);
         snprintf(A.pop[A.pops].text, sizeof A.pop[0].text, "%s", text);
+        snprintf(A.pop[A.pops].badge, sizeof A.pop[0].badge, "%s", n->image_url ? n->image_url : "");
+        badge_get(A.pop[A.pops].badge);      /* asked for now, to be there when it slides in */
         A.pop[A.pops].points = n->points;
         if (!A.pops++) A.pop_at = now_ms();
         break;
@@ -250,12 +264,12 @@ static void pop_draw(const ui *u) {
     const float x = 480.0f - (w + 10.0f) * part * (2.0f - part), y = 10.0f;
     char line[40];
     ui_panel(u, x, y, w, h);
-    ui_badge(u, x + 19.0f, y + h / 2, 11.0f, 1);
-    ui_text(u, UI_BOLD, 7.2f, x + 37.0f, y + 5.4f, "Achievement unlocked", UI_CYAN);
+    ui_badge_picture(u, x + 20.0f, y + h / 2, 13.5f, 1, badge_get(A.pop[0].badge), BADGE_SIZE);
+    ui_text(u, UI_BOLD, 7.2f, x + 40.0f, y + 5.4f, "Achievement unlocked", UI_CYAN);
     snprintf(line, sizeof line, "%u pts", A.pop[0].points);
     ui_text_right(u, UI_BOLD, 7.6f, x + w - 11.0f, y + 5.2f, line, UI_AMBER);
-    ui_text_cut(u, UI_BOLD, 9.4f, x + 37.0f, y + 14.6f, w - 48.0f, A.pop[0].title, UI_WHITE);
-    ui_text_cut(u, UI_REGULAR, 7.6f, x + 37.0f, y + 26.4f, w - 48.0f, A.pop[0].text, UI_DIM);
+    ui_text_cut(u, UI_BOLD, 9.4f, x + 40.0f, y + 14.6f, w - 51.0f, A.pop[0].title, UI_WHITE);
+    ui_text_cut(u, UI_REGULAR, 7.6f, x + 40.0f, y + 26.4f, w - 51.0f, A.pop[0].text, UI_DIM);
 }
 
 static void line_draw(const ui *u, float *y, const char *text, uint32_t c) {
@@ -306,6 +320,7 @@ void ach_init(const char *profile_dir, const char *iso, void (*log)(const char *
         return;
     }
     if (log) log("[achievements] ready as %s", rl_ra_user_agent());
+    badge_init(profile_dir, g_fetch, NULL, rl_ra_user_agent());
     if (A.have_iso) {   /* read only once the player is signed in */
         path_utf8(iso, path, sizeof path);
         rl_ra_load_game_file(path);
@@ -340,6 +355,7 @@ void ach_shutdown(void) {
     if (A.on && A.unlock_at)   /* an unlock from just now: a moment to reach the server */
         while (now_ms() - A.unlock_at < 2000) { rl_ra_idle(); nap(); }
     rl_ach_shutdown();
+    badge_shutdown();
     free(A.row);
     memset(&A, 0, sizeof A);
 }
@@ -352,6 +368,7 @@ void ach_to_menu(menu_state *m) {
     menu_ra_signed_in(m, in);
     m->ra_n = st == RL_RA_ACTIVE ? A.n : 0;
     m->ra_row = menu_row;
+    m->ra_badge = menu_badge;
     if (in) {
         char user[40];
         ach_ascii(rl_ra_user(), user, sizeof user);

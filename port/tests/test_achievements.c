@@ -2,6 +2,7 @@
  * PSP's memory at RetroAchievements' addresses, casual unlocks, the pause for plugins, the settings page.
  * MIT License (see LICENSE at the repository root). */
 #include "achievements.h"
+#include "badges.h"
 
 #include <rl_retroachievements.h>
 #include <psprecomp/mem.h>
@@ -60,6 +61,70 @@ static int g_requests, g_sets, g_awards, g_hardcore, g_last_award;
 static int has(const char *s, const char *part) { return s && strstr(s, part) != NULL; }
 #define ACH(id, title, desc, mem, pts) "{\"ID\":" #id ",\"Title\":\"" title "\",\"Description\":\"" desc "\",\"Flags\":3,\"Points\":" #pts \
     ",\"MemAddr\":\"" mem "\",\"Author\":\"A\",\"BadgeName\":\"1\",\"Created\":1,\"Modified\":1}"
+static const uint8_t PICTURE[] = {   /* a PNG, 64 x 64: red at the left, blue at the right */
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 64, 0, 0, 0, 64,
+    1, 3, 0, 0, 0, 144, 167, 227, 157, 0, 0, 0, 6, 80, 76, 84, 69, 200, 40, 40, 40, 40, 200, 50,
+    87, 53, 114, 0, 0, 0, 26, 73, 68, 65, 84, 120, 218, 99, 100, 96, 96, 96, 248, 207, 192, 192, 192, 196,
+    0, 5, 163, 140, 81, 6, 241, 12, 0, 203, 35, 1, 127, 152, 24, 205, 73, 0, 0, 0, 0, 73, 69, 78,
+    68, 174, 66, 96, 130,
+};
+static int g_pictures, g_unsent, g_bad_picture, g_missing;
+static char g_picture_url[8][120];
+static void pictures(const char *url, const char *post, const char *ctype, const char *ua, rl_ra_http_done_fn done, void *token, void *ud) {
+    (void)ctype; (void)ud;
+    CHECK(!post && !strncmp(ua, "InfinityPlus1-RA/", 17));
+    snprintf(g_picture_url[g_pictures % 8], sizeof g_picture_url[0], "%s", url);
+    g_pictures++;
+    if (g_unsent) done(token, -1, NULL, 0);
+    else if (g_missing) done(token, 404, "gone", 4);
+    else if (g_bad_picture) done(token, 200, "<html>", 6);
+    else done(token, 200, (const char *)PICTURE, sizeof PICTURE);
+}
+static int there(const char *path) { FILE *f = fopen(path, "rb"); if (f) fclose(f); return f != NULL; }
+
+/* The pictures by themselves (badges.c). */
+static void test_badges(void) {
+    char n[80];
+    const char *const U = "https://media.example/Badge/77.png";
+    CHECK(badge_file("https://media.retroachievements.org/Badge/12345_lock.png", n, sizeof n) && !strcmp(n, "12345_lock.png"));
+    CHECK(!badge_file("https://x/a/../../evil.exe", n, sizeof n) && !badge_file("https://x/..%2Fa.png", n, sizeof n) && !badge_file("https://x/a\\b.png", n, sizeof n));
+    CHECK(!badge_file("file:///etc/a.png", n, sizeof n) && !badge_file("https://x/.png", n, sizeof n) && !badge_file("https://x/a.png?b=1", n, sizeof n) && !badge_file("", n, sizeof n));
+    remove("ra_badges/77.png");
+    badge_init(".", pictures, NULL, "InfinityPlus1-RA/1");
+    CHECK(!badge_get("") && !badge_get(NULL) && !badge_get("file:///a.png") && badge_step() == 0 && g_pictures == 0);
+    CHECK(!badge_get(U) && g_pictures == 0);                 /* asked for with the frame, not at once */
+    CHECK(badge_step() == 0 && g_pictures == 1 && badge_step() == 1);
+    const uint32_t *px = badge_get(U);
+    CHECK(px && px[0] == 0xFFC82828u && px[63] == 0xFF2828C8u && there("ra_badges/77.png"));
+    badge_shutdown();
+    badge_init(".", pictures, NULL, "InfinityPlus1-RA/1");
+    CHECK(badge_get(U) && badge_step() == 1 && g_pictures == 1);   /* from the folder: not asked for again */
+    badge_shutdown();
+    FILE *f = fopen("ra_badges/77.png", "wb");                      /* broken on the disk: fetched again */
+    if (f) { fputs("junk", f); fclose(f); }
+    badge_init(".", pictures, NULL, "InfinityPlus1-RA/1");
+    CHECK(!badge_get(U)); badge_step(); badge_step();
+    CHECK(badge_get(U) && g_pictures == 2);
+    badge_shutdown();
+    remove("ra_badges/77.png");
+    for (int k = 0; k < 3; k++) {                                   /* not a picture, not there, no connection */
+        g_bad_picture = k == 0; g_missing = k == 1; g_unsent = k == 2;
+        g_pictures = 0;
+        badge_init(".", pictures, NULL, "InfinityPlus1-RA/1");
+        for (int i = 0; i < 20; i++) { CHECK(!badge_get(U)); badge_step(); }
+        CHECK(g_pictures == 1 && !there("ra_badges/77.png"));       /* not again and again */
+        badge_shutdown();
+    }
+    g_bad_picture = g_missing = g_unsent = g_pictures = 0;
+    badge_init(".", pictures, NULL, "InfinityPlus1-RA/1");
+    badge_get(U); badge_step(); badge_shutdown();                   /* an answer after the end is dropped */
+    badge_init(".", pictures, NULL, "InfinityPlus1-RA/1");
+    CHECK(badge_step() == 0);
+    badge_shutdown();
+    remove("ra_badges/77.png");
+    g_pictures = 0;
+}
+
 static int g_offline;
 static void server(const char *url, const char *post, const char *ctype, const char *ua, rl_ra_http_done_fn done, void *token, void *ud) {
     static char set[8192], award[160];
@@ -98,7 +163,7 @@ static void server(const char *url, const char *post, const char *ctype, const c
     done(token, status, body, strlen(body));
 }
 
-static void frames(int n) { while (n-- > 0) ach_vblank(); }
+static void frames(int n) { while (n-- > 0) { ach_vblank(); ach_badges(); } }
 static void press(menu_state *m, uint32_t b) {
     if (menu_update(m, b, 0) & MFX_NETWORK) ach_from_menu(m);
     menu_update(m, 0, 0);
@@ -155,7 +220,10 @@ int main(void) {
     if (psp_mem_init() != 0 || !make_iso()) { fprintf(stderr, "test_achievements: no memory or no " ISO "\n"); return 1; }
     remove("retroachievements.json");
     test_small();
+    test_badges();
+    remove("ra_badges/1.png"); remove("ra_badges/1_lock.png");
 
+    ach_fetch_with(pictures);
     rl_ra_set_http(server, NULL);
     ach_init(".", ISO, NULL);
     CHECK(rl_ra_status() == RL_RA_SIGNED_OUT);
@@ -202,6 +270,7 @@ int main(void) {
     psp_write8(0x08800010u, 3);
     frames(5);
     CHECK(g_awards == 1 && g_last_award == 1 && g_hardcore == 0);
+    CHECK(g_pictures == 1 && has(g_picture_url[0], "/Badge/1.png") && ach_badges() == 1);   /* its picture; none before */
     CHECK(ach_drawing(1) == 2 && ach_drawing(0) == 2);   /* the unlock slides in, HUD or not */
     if (getenv("PSP2I_MENU_SHOT")) {
         const clock_t t = clock();
@@ -241,6 +310,10 @@ int main(void) {
     for (int i = 0; m.ra_row(i, &r); i++) own += r.unlocked && !strcmp(r.title, "It's a start") && r.points == 5;
     CHECK(own == 1);
     CHECK(!m.ra_row(-1, &r) && !m.ra_row(20, &r));
+    shot(&m, "list");                                   /* drawing the rows asks for the locked ones' picture */
+    frames(3);
+    CHECK(g_pictures == 2 && has(g_picture_url[1], "/Badge/1_lock.png") && ach_badges() == 2);
+    CHECK(menu_ra_at(&m, 0, &r) && m.ra_badge(r.id) && menu_ra_at(&m, 19, &r) && m.ra_badge(r.id) && !m.ra_badge(-1) && !m.ra_badge(20));
     shot(&m, "list");
     for (int i = 0; i < 19; i++) press(&m, MI_DOWN);
     CHECK(m.sel == MENU_RA_FIRST + MENU_RA_ROWS - 1 && m.ra_first == 20 - MENU_RA_ROWS);
@@ -301,6 +374,7 @@ int main(void) {
     if (f) fclose(f);
     ach_shutdown();
 
+    remove("ra_badges/1.png"); remove("ra_badges/1_lock.png"); remove("ra_badges");
     remove("retroachievements.json");
     remove(ISO);
     psp_mem_free();

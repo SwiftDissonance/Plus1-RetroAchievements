@@ -388,10 +388,10 @@ static void draw_ra_list(const ui *u, const menu_state *m) {
         const int pick = m->sel == MENU_RA_FIRST + k;
         if (pick) ui_pick(u, x, y + 0.5f, w, h - 1.5f);
         else ui_box(u, x, y + 0.5f, w, h - 1.5f, 0, 3.5f, 0, 3.5f, a.unlocked ? 0xA0143C4Cu : 0x800C2342u, a.unlocked ? 0xA00B2433u : 0x80081A33u, 0x50608DB8u, 0.4f);
-        ui_badge(u, x + 13.0f, y + h / 2 - 0.3f, 8.5f, a.unlocked);
+        ui_badge_picture(u, x + 14.0f, y + h / 2 - 0.3f, 9.8f, a.unlocked, m->ra_badge ? m->ra_badge(a.id) : NULL, 64);
         const int part = a.progress && a.progress[0];
-        ui_text_cut(u, UI_BOLD, BODY, x + 27.0f, y + 4.0f, w - 78.0f, a.title, a.unlocked || pick ? UI_WHITE : 0xFFC6D6E8u);
-        ui_text_cut(u, UI_REGULAR, SMALL, x + 27.0f, y + 14.0f, w - (part ? 82.0f + ui_width(UI_REGULAR, SMALL, a.progress) : 40.0f), a.desc, pick ? 0xFFDCEEFFu : UI_DIM);
+        ui_text_cut(u, UI_BOLD, BODY, x + 29.0f, y + 4.0f, w - 80.0f, a.title, a.unlocked || pick ? UI_WHITE : 0xFFC6D6E8u);
+        ui_text_cut(u, UI_REGULAR, SMALL, x + 29.0f, y + 14.0f, w - (part ? 84.0f + ui_width(UI_REGULAR, SMALL, a.progress) : 42.0f), a.desc, pick ? 0xFFDCEEFFu : UI_DIM);
         snprintf(t, sizeof t, "%u pts", a.points);
         ui_text_right(u, UI_BOLD, SMALL, x + w - 7.0f, y + 4.6f, t, a.unlocked ? UI_AMBER : pick ? UI_WHITE : UI_DIM);
         if (part) {

@@ -138,7 +138,7 @@ enum { NET_ACT_NAME = 1, NET_ACT_DELETE };   /* net_action, with net_changed == 
 #define FPS_120_EXPERIMENTAL 121
 
 /* One achievement for SETTINGS > RETROACHIEVEMENTS > ACHIEVEMENTS (achievements.c). */
-typedef struct { const char *title, *desc, *progress; unsigned points; int unlocked; } menu_ra_row;
+typedef struct { const char *title, *desc, *progress; unsigned points; int unlocked; int id; } menu_ra_row;   /* id: for ra_badge */
 
 typedef struct {
     int      open;
@@ -235,6 +235,7 @@ typedef struct {
     int      ra_n, ra_first;                /* how many there are; the tab's first one shown */
     int      ra_tab;                        /* RA_ALL.. */
     int      (*ra_row)(int i, menu_ra_row *out);   /* 0: no such row */
+    const uint32_t *(*ra_badge)(int id);    /* its picture, 64 x 64 (0xAARRGGBB), or NULL; called for what is on the screen */
     uint8_t  hidden[MENU_ITEMS];
     int      view;                          /* the page's first line shown (menu_layout) */
     int      confirm;                       /* RESTART GAME or QUIT GAME pressed once: again does it */

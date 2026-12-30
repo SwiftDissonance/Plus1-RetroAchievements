@@ -48,7 +48,7 @@ static int ends_with(const char *s, const char *suffix) {
 
 /* What a played or set-up game folder has that the setup program must not carry. */
 static int left_out(const char *name, int is_dir) {
-    static const char *const dirs[] = { "GameData", "logs", "english_voices", "dumps", "fonts", "font", "Data", "TEXTURES", "memstick", "server" };
+    static const char *const dirs[] = { "GameData", "logs", "english_voices", "dumps", "fonts", "font", "Data", "TEXTURES", "memstick", "server", "ra_badges" };
     if (is_dir) {
         for (size_t i = 0; i < sizeof dirs / sizeof dirs[0]; i++) if (!_stricmp(name, dirs[i])) return 1;
         return !_strnicmp(name, "NPJH50332", 9);
@@ -58,6 +58,7 @@ static int left_out(const char *name, int is_dir) {
            ends_with(name, ".tmp") ||
            !_stricmp(name, "README.txt") ||      /* an old read-me; the ones we ship (keys/, licenses/) come in with --file */
            !_stricmp(name, "psp_keys.txt") ||     /* the player's own keys: never packed */
+           !_stricmp(name, "retroachievements.json") ||   /* the player's own sign-in, as good as a password: never packed */
            !_stricmp(name, "infinityplus1-server.exe") ||   /* packed only as server/infinityplus1-server.exe */
            !_stricmp(name, "psp2i.exe") || !_stricmp(name, "PSP2i Server.exe") ||  /* names from before the rename */
            !_stricmp(name, "InfinityPlus1.exe");  /* made from the game: built on the player's PC */

@@ -92,6 +92,7 @@ add_executable(psp2i
     host/join_prompt.c
     host/choice_prompt.c
     host/achievements.c
+    host/badges.c
     host/plugins.c
     host/discs.c
     host/voices.c
@@ -420,7 +421,7 @@ else()   # Linux: the same link on POSIX sockets and threads (host/adhoc_link_po
     target_include_directories(adhoc_peer PRIVATE host)
     target_link_libraries(adhoc_peer PRIVATE psprecomp psp2i_net Threads::Threads)
 endif()
-add_executable(test_achievements tests/test_achievements.c host/achievements.c host/notice.c host/menu.c host/menu_draw.c host/ui.c third_party/mplus/mplus_rounded.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c)   # RetroAchievements against a pretend server
+add_executable(test_achievements tests/test_achievements.c host/achievements.c host/badges.c host/notice.c host/menu.c host/menu_draw.c host/ui.c third_party/mplus/mplus_rounded.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c)   # RetroAchievements against a pretend server
 target_include_directories(test_achievements PRIVATE host ${PLUS1_VERSION_DIR})
 target_link_libraries(test_achievements PRIVATE psprecomp psp2i_ra)
 add_test(NAME test_achievements COMMAND test_achievements)

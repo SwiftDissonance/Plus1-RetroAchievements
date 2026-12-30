@@ -62,6 +62,8 @@ float ui_button(const ui *u, float x, float y, const char *name);
 
 /* An achievement's sign, r to each side: a cup (unlocked) or a lock. */
 void ui_badge(const ui *u, float cx, float cy, float r, int got);
+/* The same with its own picture, n x n (0xAARRGGBB); NULL: as ui_badge. */
+void ui_badge_picture(const ui *u, float cx, float cy, float r, int got, const uint32_t *px, int n);
 
 /* The prompts' last line: accept and back. */
 void ui_prompts(const ui *u, float x, float y);

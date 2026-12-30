@@ -360,3 +360,30 @@ void ui_prompts(const ui *u, float x, float y) {
     x += ui_text(u, UI_BOLD, 7.0f, x, y + 1.0f, "/ ESC", 0xFFC9DDF2u) + 3.0f;
     ui_text(u, UI_REGULAR, 7.6f, x, y + 0.8f, "Back", UI_TEXT);
 }
+
+/* The picture at x, y (its own pixels), smooth between them. */
+static uint32_t sample(const uint32_t *px, int n, float x, float y) {
+    x = x < 0.0f ? 0.0f : x > (float)(n - 1) ? (float)(n - 1) : x;
+    y = y < 0.0f ? 0.0f : y > (float)(n - 1) ? (float)(n - 1) : y;
+    const int i = (int)x, j = (int)y, i1 = i + 1 < n ? i + 1 : i, j1 = j + 1 < n ? j + 1 : j;
+    return mix(mix(px[j * n + i], px[j * n + i1], x - (float)i), mix(px[j1 * n + i], px[j1 * n + i1], x - (float)i), y - (float)j);
+}
+
+void ui_badge_picture(const ui *u, float cx, float cy, float r, int got, const uint32_t *px, int n) {
+    if (!px) { ui_badge(u, cx, cy, r, got); return; }
+    menu_image *im = u->im;
+    const float s = u->s, bw = 0.7f, c = 1.6f * r / 8.5f;
+    ui_round(u, cx - r, cy - r, 2 * r, 2 * r, c + bw, 0xFF0C1A2Eu, 0xFF0C1A2Eu, got ? 0xFFFFE08Au : 0xFF4C6683u, bw);
+    const float q = r - bw;
+    const shape b = { (cx - q) * s, (cy - q) * s, 2 * q * s, 2 * q * s, { c * s, c * s, c * s, c * s }, 0 };
+    const float k = (float)n / b.w, d = k > 1.0f ? k / 4.0f : 0.0f;   /* smaller than it is: the mean of four places in each pixel */
+    for (int y = (int)b.y < 0 ? 0 : (int)b.y; y < (int)(b.y + b.h) + 1 && y < im->h; y++)
+        for (int x = (int)b.x < 0 ? 0 : (int)b.x; x < (int)(b.x + b.w) + 1 && x < im->w; x++) {
+            const unsigned a = cover(inside(&b, (float)x + 0.5f, (float)y + 0.5f));
+            if (!a) continue;
+            const float sx = ((float)x + 0.5f - b.x) * k - 0.5f, sy = ((float)y + 0.5f - b.y) * k - 0.5f;
+            const uint32_t v = d > 0.0f ? mix(mix(sample(px, n, sx - d, sy - d), sample(px, n, sx + d, sy - d), 0.5f),
+                                              mix(sample(px, n, sx - d, sy + d), sample(px, n, sx + d, sy + d), 0.5f), 0.5f) : sample(px, n, sx, sy);
+            over(im->px + (size_t)y * (size_t)im->w + x, v, a, im->layer);
+        }
+}

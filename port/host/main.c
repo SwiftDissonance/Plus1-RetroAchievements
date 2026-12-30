@@ -434,9 +434,10 @@ static int g_ui_inline = 1;
 /* The sharp layer (ui_layer.h) for a game picture w x h pixels large in the window; w 0: not possible.
  * Drawn only when something on it changed, and twice a second for what a plugin shows in the menu. */
 static void ui_compose(int w, int h) {
-    typedef struct { menu_state m; join_prompt jp; choice_prompt cp; int w, h, fps, notes, ach, hud; char key[8]; } looks;
+    typedef struct { menu_state m; join_prompt jp; choice_prompt cp; int w, h, fps, notes, ach, hud, badges; char key[8]; } looks;
     static looks was, is;
     static int age;
+    const int badges = ach_badges();                     /* every frame: takes the pictures that arrived */
     g_ui_inline = w <= 0 || h <= 0;
     const int moving = ach_drawing(!g_menu.hide_hud && !g_menu.open), notes = notice_showing();
     if (g_ui_inline || (!g_menu.open && !g_jp.open && !g_cp.open && !moving && !notes)) {
@@ -452,7 +453,7 @@ static void ui_compose(int w, int h) {
     is.m.hold = is.m.pad_wait_n = 0;                     /* what counts and does not show */
     is.m.key_msg = is.m.key_msg > 0;
     is.m.pad_msg = is.m.pad_msg > 0;
-    is.w = w; is.h = h; is.fps = framerate_game_fps(); is.notes = notes; is.ach = moving; is.hud = g_menu.hide_hud;
+    is.w = w; is.h = h; is.fps = framerate_game_fps(); is.notes = notes; is.ach = moving; is.hud = g_menu.hide_hud; is.badges = badges;
     memcpy(is.key, g_menu_key_name, sizeof is.key);
     if (age && age++ < 30 && moving != 2 && !memcmp(&is, &was, sizeof is)) return;
     menu_image im = { ui_layer_begin(w, h), w, h, 1 };

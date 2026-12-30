@@ -12,6 +12,8 @@ This is not part of the original ∞+1. Please don't ask its maintainer, or Retr
 
 You stay signed in for the next time. **ACHIEVEMENTS** lists them all, with what each one asks for: the ones you have come first. Left and right switch between **All**, **Unlocked** and **Locked**. An unlock slides in at the top right of the screen.
 
+Each achievement shows its own picture from RetroAchievements. A picture is downloaded the first time it is needed and kept in the `ra_badges` folder, next to `Plus1.ini`. Until it is there, or without a connection, a cup or a lock stands in. You can delete the folder at any time.
+
 Until you sign in, nothing is sent to RetroAchievements.
 
 - **Your password is not kept.** After signing in, the game keeps your user name and a sign-in token from RetroAchievements in `retroachievements.json`, next to `Plus1.ini`. The token works like a password for your account: don't share that file. **SIGN OUT** deletes it.
@@ -51,6 +53,7 @@ An achievement can also misbehave because this port differs from a PSP: 60 fps, 
 ## For developers
 
 - `port/host/achievements.c` connects the SDK to the game: it reads the emulated PSP's 32 MB of memory after each vblank, and hands messages and the list to the overlay and the menu.
+- `port/host/badges.c` fetches and keeps the pictures.
 - The SDK is in `port/third_party/recomp_achievements`, unchanged. `port/cmake/retroachievements` builds it as a static library, which is also in the setup's kit.
 - The program names itself `InfinityPlus1-RA/<version>` to RetroAchievements. **If you make your own fork, change `CLIENT_NAME`** in `port/host/achievements.c`.
 - `test_achievements` plays through signing in, unlocking, pausing and signing out against a pretend server. It needs neither the game nor the internet.

@@ -7,7 +7,7 @@
 This was vibe-coded with love and care. ♥
 
 > [!IMPORTANT]
-> **This is an unofficial fork of [∞+1](https://gitlab.com/rolandhazoto/Plus1) that adds [RetroAchievements](docs/retroachievements.md) and a new settings menu.** Everything else is rolandhazoto's project. The setups on the original's releases page have neither: build this fork from [its source](docs/BUILDING.md). Please report achievement problems here, not there.
+> **This is an unofficial fork of [∞+1](https://gitlab.com/rolandhazoto/Plus1) that adds [RetroAchievements](docs/retroachievements.md) and a new settings menu.** Everything else is rolandhazoto's project. The original's setups have neither, so get this fork's from [its own releases page](https://github.com/SwiftDissonance/plus1-retroachievements/releases). Please report problems with this fork [here](https://github.com/SwiftDissonance/plus1-retroachievements/issues), not there.
 
 ∞+1 (InfinityPlus1) is a clean-room PC port of *Phantasy Star Portable 2 Infinity* for the Sony PSP, made via static recompilation, with an online server you can host yourself. **THIS DOES NOT INCLUDE THE GAME'S CODE, PICTURES, SOUND, MUSIC, TEXT OR DATA. THE SETUP BUILDS THE GAME ON YOUR PC FROM YOUR OWN DISC IMAGE (THE ISO), DUMPED FROM YOUR OWN DISC. I WILL NOT HELP YOU GET ONE.**
 
@@ -22,7 +22,7 @@ This was vibe-coded with love and care. ♥
 
 ## Installing
 
-Get the setup from the [releases page](https://gitlab.com/rolandhazoto/Plus1/-/releases), run `InfinityPlus1_Setup.exe` and fill in four boxes:
+Get the setup from the [releases page](https://github.com/SwiftDissonance/plus1-retroachievements/releases), run `InfinityPlus1_Setup.exe` and fill in four boxes:
 
 1. **Infinity disc image**
 2. **English patch:** only if your disc is untranslated
@@ -186,7 +186,7 @@ To use a font of your own instead, put its `.ttf`, `.otf` or `.ttc` file in the 
 
 You need a 64-bit Linux with glibc 2.28 or newer, which includes the Steam Deck. Everything else is as in [Requirements](#requirements).
 
-Download `InfinityPlus1-Setup-linux.sh` from the [releases page](https://gitlab.com/rolandhazoto/Plus1/-/releases) and start it:
+Download `InfinityPlus1-Setup-linux.sh` from the [releases page](https://github.com/SwiftDissonance/plus1-retroachievements/releases) and start it:
 
 ```bash
 sh InfinityPlus1-Setup-linux.sh

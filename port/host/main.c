@@ -450,7 +450,7 @@ static void ui_compose(int w, int h) {
     memcpy(&is.jp, &g_jp, sizeof is.jp);
     memcpy(&is.cp, &g_cp, sizeof is.cp);
     is.m.prev = is.m.game_mask = is.jp.prev = is.jp.prev_psp = is.cp.prev = 0;
-    is.m.hold = is.m.pad_wait_n = 0;                     /* what counts and does not show */
+    is.m.hold = is.m.hold_x = is.m.pad_wait_n = 0;                     /* what counts and does not show */
     is.m.key_msg = is.m.key_msg > 0;
     is.m.pad_msg = is.m.pad_msg > 0;
     is.w = w; is.h = h; is.fps = framerate_game_fps(); is.notes = notes; is.ach = moving; is.hud = g_menu.hide_hud; is.badges = badges;
@@ -2383,7 +2383,7 @@ static void display_write(FILE *f, int res) {
     fprintf(f, "; the FPS counter in the corner (menu GRAPHICS > FPS COUNTER): on, or off (the default); --show-fps / --hide-fps override it for one run\n");
     fprintf(f, "fps_counter=%s\n", g_fps_counter_saved ? "on" : "off");
     if (g_fps_saved) {
-        fprintf(f, "; frame rate at start (menu FRAME RATE): 30, 60, 120 (the game at that rate; see interpolation=); --fps overrides\n");
+        fprintf(f, "; frame rate at start (menu FRAME RATE): 30 or 60; 120 only with interpolation= (the game itself crashes at 120); --fps overrides\n");
         fprintf(f, "frame_rate=%s\n", g_fps_saved == 120 ? "120"
                                       : g_fps_saved == 60 ? "60" : "30");
     }
@@ -2522,6 +2522,20 @@ static void audio_apply(void) {
     audio_set_attenuation(g_att_saved == ATT_ON, g_att_db[ATT_EFFECTS], g_att_db[ATT_VOICE], g_att_db[ATT_MUSIC]);
 }
 
+/* 120 only with interpolation, where the game itself runs at 60: at 120 it crashes (menu.h, fps120). A --fps or a
+ * replay for a test still runs at what it asks for. */
+static int interp_possible(void);
+static int g_fps_test;
+static void fps_guard(void) {
+    g_menu.fps120 = g_interp && interp_possible();
+    if (g_menu.fps != 120 || g_menu.fps120 || g_fps_test) return;
+    g_menu.fps = 60;
+    fps_choose(60);
+    g_fps_saved = 60;
+    if (!g_headless) display_save(g_res_saved);
+    fprintf(stderr, "framerate: 120 fps is switched off (the game crashes at it): 60 now (saved)\n");
+}
+
 static void menu_step(void) {
     static uint32_t menu_block;
     uint32_t psp = g_script_bits | g_pad_own, latched = g_host_latched;   /* the controller's own layout, whatever is bound */
@@ -2537,6 +2551,10 @@ static void menu_step(void) {
     uint8_t ax = g_pad_ax, ay = g_pad_ay;
     key_stick_apply(&ax, &ay);
     if (g_script_stick >= 0) { ax = g_stick[g_script_stick].x; ay = g_stick[g_script_stick].y; }
+    static int stick;
+    menu_stick(&stick, &ax, &ay);
+    fps_guard();
+    g_menu.rate = psp_sched_vblank_rate();
     uint32_t held = menu_inputs(psp, ax, ay) | g_host_held;
     if (pad_menu_held(&g_menu.pad, input_sdl_held(), g_jp.open || g_cp.open || plugins_choice_open() ? 2 : g_menu.open, &menu_block)) held |= MI_TOGGLE;
     plugins_input(((held | latched) & MI_UP ? PSP2I_BTN_UP : 0) | ((held | latched) & MI_DOWN ? PSP2I_BTN_DOWN : 0)
@@ -4739,6 +4757,8 @@ int main(int argc, char **argv) {
     }
     fps_meter_init(&g_fpsm);
     fps_meter_init(&g_shownm);
+    g_fps_test = fps_arg || replay_path;
+    if (g_menu.fps == 120 && !g_fps_test && !(g_interp && interp_possible())) g_menu.fps = g_fps_saved = 60;   /* fps_guard; saved with the next change */
     framerate_init(game_fps_of(g_menu.fps));
     psp_mpeg_set_end_hook(movie_closed);
     g_menu.interp = g_interp;

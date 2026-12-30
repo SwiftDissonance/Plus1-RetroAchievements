@@ -69,7 +69,7 @@ The game's files:
 
 **Your own PC port!** - 60 fps, high resolutions, Direct3D 11 or OpenGL, FXAA, texture smoothing and a longer draw distance.
 
-> The original 30 fps is there too, along with experimental 120 fps modes that still have rendering bugs.
+> The original 30 fps is there too, and 120 fps with OpenGL and interpolation (the game at 60, with blended frames between). This fork switches off running the game itself at 120 fps, because it crashes.
 
 **Swap X/O!** - Swap the X/O functions and their prompts, so you can play with Western-style Confirm and Cancel buttons while still getting accurate button prompts. (I didn't fix the little first-time-tutorial windows but those don't even change with the game's own settings so they were not worth it.)
 

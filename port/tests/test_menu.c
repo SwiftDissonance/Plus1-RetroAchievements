@@ -119,6 +119,25 @@ static void test_values(void) {
     CHECK(menu_update(&m, MI_CONFIRM, 0) == 0 && m.page == MENU_PAGE_GRAPHICS && m.sel == MENU_FRAME_RATE);
     menu_update(&m, 0, 0);
 
+    for (int i = 0; i < 4; i++) {                          /* 120 is switched off: only 30 and 60 */
+        CHECK(menu_update(&m, i & 1 ? MI_LEFT : MI_RIGHT, 0) == MFX_FPS_CHANGED && m.fps == (i & 1 ? 30 : 60));
+        menu_update(&m, 0, 0);
+    }
+    {
+        float x, y, w, h;
+        CHECK(menu_item_rect(&m, MENU_FRAME_RATE, &x, &y, &w, &h));
+        const int ty = (int)(y + h / 2), at = (int)(MENU_VALUE_X + MENU_FPS_W / 2);
+        CHECK(menu_touch(&m, 480, 272, at + (int)MENU_FPS_W, ty) == MFX_FPS_CHANGED && m.fps == 60);
+        CHECK(menu_touch(&m, 480, 272, at + 2 * (int)MENU_FPS_W, ty) == 0 && m.fps == 60);
+        CHECK(menu_touch(&m, 480, 272, at, ty) == MFX_FPS_CHANGED && m.fps == 30);
+        m.fps120 = 1;
+        CHECK(menu_touch(&m, 480, 272, at + 2 * (int)MENU_FPS_W, ty) == MFX_FPS_CHANGED && m.fps == 120);
+        m.fps120 = 0;                                      /* at 120 when it goes: to one that is there */
+        CHECK(menu_update(&m, MI_LEFT, 0) == MFX_FPS_CHANGED && m.fps == 30);
+        menu_update(&m, 0, 0);
+    }
+    m.fps120 = 1;                                          /* with interpolation: all three */
+
     CHECK(menu_update(&m, MI_RIGHT, 0) == MFX_FPS_CHANGED && m.fps == 60);
     menu_update(&m, 0, 0);
     CHECK(menu_update(&m, MI_CONFIRM, 0) == MFX_FPS_CHANGED && m.fps == 120);
@@ -533,6 +552,48 @@ static void test_repeat(void) {
     CHECK(moves == 4);
     menu_update(&m, 0, 0);
     CHECK(m.hold == 0);
+
+    m.rate = 2;                                            /* called twice as often: as fast as before */
+    moves = 0; sel = m.sel;
+    for (int i = 0; i < 2 * (20 + 6 * 3); i++) {
+        menu_update(&m, MI_DOWN, 0);
+        if (m.sel != sel) { moves++; sel = m.sel; }
+    }
+    CHECK(moves == 4);
+    menu_update(&m, 0, 0);
+    m.rate = 0;
+
+    m.page = MENU_PAGE_AUDIO; m.sel = MENU_MUSIC_VOL;      /* a slider goes on while left is held */
+    int n = 0;
+    for (int i = 0; i < 20 + 6 * 3; i++) n += menu_update(&m, MI_LEFT, 0) == MFX_AUDIO;
+    CHECK(n == 4 && m.vol[VOL_MUSIC] == VOL_STEPS - 4);
+    menu_update(&m, 0, 0);
+    m.sel = MENU_ATTENUATION;                              /* a switch does not flicker */
+    n = 0;
+    for (int i = 0; i < 60; i++) n += menu_update(&m, MI_LEFT, 0) != 0;
+    CHECK(n == 1);
+    menu_update(&m, 0, 0);
+
+    m.sel = MENU_MUSIC_VOL;                                /* down, and the thumb rolls to the side: nothing changes */
+    CHECK(menu_update(&m, MI_DOWN, 0) == 0 && m.sel == MENU_VOICE_VOL);
+    CHECK(menu_update(&m, MI_DOWN | MI_LEFT, 0) == 0 && m.vol[VOL_VOICE] == VOL_STEPS);
+    menu_update(&m, 0, 0);
+}
+
+/* The stick in a menu: menu_stick. */
+static uint32_t stick_at(int *dir, int x, int y) {
+    uint8_t ax = (uint8_t)x, ay = (uint8_t)y;
+    menu_stick(dir, &ax, &ay);
+    return menu_inputs_from_psp(0, ax, ay);
+}
+static void test_stick(void) {
+    int d = 0;
+    CHECK(stick_at(&d, 128, 128) == 0 && stick_at(&d, 128, 190) == 0);     /* a light push is none */
+    CHECK(stick_at(&d, 128, 255) == MI_DOWN && stick_at(&d, 60, 230) == MI_DOWN);   /* down, a little to the left: only down */
+    CHECK(stick_at(&d, 128, 200) == MI_DOWN && stick_at(&d, 128, 180) == MI_DOWN);  /* no flutter at the edge */
+    CHECK(stick_at(&d, 128, 165) == 0 && stick_at(&d, 128, 180) == 0);
+    CHECK(stick_at(&d, 0, 100) == MI_LEFT && stick_at(&d, 40, 30) == MI_LEFT);      /* near the diagonal: stays */
+    CHECK(stick_at(&d, 100, 0) == MI_UP && stick_at(&d, 255, 128) == MI_RIGHT && stick_at(&d, 128, 128) == 0);
 }
 
 static void test_filter(void) {
@@ -2183,6 +2244,7 @@ int main(void) {
     test_open_close();
     test_values();
     test_repeat();
+    test_stick();
     test_filter();
     test_buttons();
     test_rs_speed();

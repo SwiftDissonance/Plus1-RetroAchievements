@@ -145,6 +145,8 @@ typedef struct {
     int      sel;
     int      page;
     int      fps;
+    int      fps120;      /* 120 can be chosen: only as 60 with blended pictures between (set by the caller). The game itself
+                             crashes at 120: it draws models whose animation it has freed (seen in the first mission) */
     int      fps_fixes;
     int      interp;
     int      show_fps;
@@ -241,7 +243,9 @@ typedef struct {
     int      confirm;                       /* RESTART GAME or QUIT GAME pressed once: again does it */
 
     uint32_t prev;
-    int      hold;
+    int      hold;        /* steps up or down has been held; left or right on a slider */
+    int      hold_x;
+    int      rate;        /* menu_updates per 1/60 s (0 = 1): the repeat stays as fast at 120 */
     uint32_t game_mask;
 } menu_state;
 
@@ -280,6 +284,9 @@ enum { MENU_CH_BACKSPACE = 8, MENU_CH_TAB = 9, MENU_CH_ENTER = 13, MENU_CH_ESCAP
 int   menu_char(menu_state *m, int c);
 
 uint32_t menu_inputs_from_psp(uint32_t psp, uint8_t ax, uint8_t ay);
+/* The stick for a menu: one direction at a time, the one it is pushed to most; it takes a firm push, and holds until
+ * the stick is well on its way back. *dir: kept between calls, 0 at first. ax, ay become all or nothing. */
+void menu_stick(int *dir, uint8_t *ax, uint8_t *ay);
 
 int menu_update(menu_state *m, uint32_t held, uint32_t latched);
 
@@ -333,6 +340,7 @@ void menu_hover(menu_state *m, int w, int h, int x, int y);
 #define MENU_CARDS_Y  (MENU_TABS_Y + 18.0f)
 #define MENU_CARD_H   24.0f
 #define MENU_SLIDER_W 96.0f
+#define MENU_FPS_W    52.0f     /* FRAME RATE: a place for each of 30, 60 and 120 */
 
 typedef struct { int item; const char *head; } menu_line;   /* a row, or (item < 0) a heading */
 #define MENU_MAX_LINES 40

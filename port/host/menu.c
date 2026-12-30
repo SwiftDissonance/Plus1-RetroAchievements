@@ -155,6 +155,17 @@ uint32_t menu_inputs_from_psp(uint32_t psp, uint8_t ax, uint8_t ay) {
     return m;
 }
 
+void menu_stick(int *dir, uint8_t *ax, uint8_t *ay) {
+    enum { PUSH = 76, HOLD = 44, TURN = 24 };
+    const int x = (int)*ax - 128, y = (int)*ay - 128, to[5] = { 0, -y, y, -x, x };   /* up, down, left, right */
+    int most = 1;
+    for (int i = 2; i < 5; i++) if (to[i] > to[most]) most = i;
+    if (*dir && (to[*dir] < HOLD || to[most] > to[*dir] + TURN)) *dir = 0;
+    if (!*dir && to[most] >= PUSH) *dir = most;
+    *ax = *dir == 3 ? 0 : *dir == 4 ? 255 : 128;
+    *ay = *dir == 1 ? 0 : *dir == 2 ? 255 : 128;
+}
+
 float menu_rs_speed(const menu_state *m) { return 1.0f + 0.25f * (float)m->rs_step; }
 float menu_rs_speed_y(const menu_state *m) { return 1.0f + 0.25f * (float)m->rs_step_y; }
 
@@ -457,9 +468,10 @@ static int change(menu_state *m, int dir) {
     }
     case MENU_FRAME_RATE: {
         static const int ORDER[3] = { 30, 60, 120 };
+        const int n = m->fps120 ? 3 : 2;
         int k = 0;
-        while (k < 2 && ORDER[k] != m->fps) k++;
-        m->fps = ORDER[(k + (dir < 0 ? 2 : 1)) % 3];
+        while (k < n - 1 && ORDER[k] != m->fps) k++;
+        m->fps = ORDER[(k + (dir < 0 ? n - 1 : 1)) % n];
         return MFX_FPS_CHANGED;
     }
     case MENU_INTERP:      m->interp = !m->interp; return MFX_INTERP;
@@ -711,7 +723,7 @@ void menu_ra_signed_in(menu_state *m, int in) {
 }
 
 static int update(menu_state *m, uint32_t held, uint32_t latched) {
-    const uint32_t press = (held & ~m->prev) | latched;
+    uint32_t press = (held & ~m->prev) | latched;
     m->prev = held;
     int fx = 0;
 
@@ -750,11 +762,18 @@ static int update(menu_state *m, uint32_t held, uint32_t latched) {
         return fx | MFX_CLOSED;
     }
 
+    /* a thumb that rolls off up or down changes nothing */
+    if (held & (MI_UP | MI_DOWN)) press &= ~(uint32_t)(MI_LEFT | MI_RIGHT);
+    const int rate = m->rate > 1 ? m->rate : 1;
+    if ((held & (MI_LEFT | MI_RIGHT)) && !(held & (MI_UP | MI_DOWN)) && menu_slider(m, m->sel, NULL)) {
+        if (++m->hold_x > REPEAT_DELAY * rate && (m->hold_x - REPEAT_DELAY * rate) % (REPEAT_EVERY * rate) == 0) press |= held & (MI_LEFT | MI_RIGHT);
+    } else m->hold_x = 0;
+
     int step = 0;
     if (press & MI_UP) step = -1;
     else if (press & MI_DOWN) step = 1;
     if (held & (MI_UP | MI_DOWN)) {
-        if (++m->hold > REPEAT_DELAY && (m->hold - REPEAT_DELAY) % REPEAT_EVERY == 0)
+        if (++m->hold > REPEAT_DELAY * rate && (m->hold - REPEAT_DELAY * rate) % (REPEAT_EVERY * rate) == 0)
             step = (held & MI_UP) ? -1 : 1;
     } else {
         m->hold = 0;
@@ -973,6 +992,13 @@ static int press_item(menu_state *m, float x) {
     if (menu_slider(m, item, &at)) {
         if (x < MENU_VALUE_X - 6.0f) return 0;
         return change(m, x < MENU_VALUE_X + at * MENU_SLIDER_W ? -1 : 1);
+    }
+    if (item == MENU_FRAME_RATE) {                     /* straight to the one clicked */
+        static const int PLACE[3] = { 30, 60, 120 };
+        const int k = x < MENU_VALUE_X - 4.0f ? -1 : (int)((x - MENU_VALUE_X + 4.0f) / MENU_FPS_W);
+        if (k < 0 || k > 2 || PLACE[k] == m->fps || (k == 2 && !m->fps120)) return 0;
+        m->fps = PLACE[k];
+        return MFX_FPS_CHANGED;
     }
     if (kind == MK_CHOICE) {
         if (x < MENU_VALUE_X - 6.0f) return item == MENU_NET_SAVED ? change(m, 0) : 0;   /* a server's name: use it */

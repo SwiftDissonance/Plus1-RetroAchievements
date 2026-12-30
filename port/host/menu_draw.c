@@ -95,7 +95,7 @@ static const char *const HELP[MENU_ITEMS] = {
     [MENU_TOUCH_ALPHA] = "How solid the buttons on the touch screen are.",
     [MENU_TEST_TICKS] = "At 60 and 120 FPS, the game's tick counters run as at 30.",
     [MENU_TEST_LOGIC] = "At 60 and 120 FPS, what the game counts in frames runs 30 times a second.",
-    [MENU_FRAME_RATE] = "How many pictures a second the game runs at. 60 is recommended.",
+    [MENU_FRAME_RATE] = "How many pictures a second. 60 is recommended. 120 is switched off, because it makes the game crash.",
     [MENU_FPS_FIXES] = "Corrections for speeds and timers above 30 FPS. Leave this on.",
     [MENU_FPS_COUNTER] = "The real frame rate, in the corner.",
     [MENU_RESOLUTION] = "The window's size. Alt+Enter switches fullscreen too.",
@@ -289,6 +289,22 @@ static void draw_inputs(const ui *u, const menu_state *m, int item, float y, int
     }
 }
 
+/* FRAME RATE: all three to see, 120 greyed out where it cannot be chosen. */
+static void draw_fps(const ui *u, const menu_state *m, float y, int pick) {
+    static const int F[3] = { 30, 60, 120 };
+    for (int k = 0; k < 3; k++) {
+        const float x = MENU_VALUE_X - 4.0f + MENU_FPS_W * (float)k, w = MENU_FPS_W - 4.0f;
+        const int on = m->fps == F[k], off = k == 2 && !m->fps120;
+        char t[12];
+        snprintf(t, sizeof t, "%d FPS", F[k]);
+        ui_box(u, x, y + 1.4f, w, MENU_ROW_H - 2.8f, 0, 3, 0, 3, on ? 0xFF7FD2FFu : off ? 0x50061427u : 0x90061427u, on ? 0xFF2F86CCu : off ? 0x50061427u : 0x90061427u,
+               on ? UI_WHITE : off ? 0x40608DB8u : pick ? UI_EDGE : 0x90608DB8u, on ? 0.7f : 0.5f);
+        const uint32_t c = on ? 0xFF05203Cu : off ? 0xFF5C708Au : UI_TEXT;
+        ui_text_mid(u, on ? UI_BOLD : UI_REGULAR, 8.0f, x + w / 2, y + 3.7f, t, c);
+        if (off) ui_line(u, x + w / 2 - ui_width(UI_REGULAR, 8.0f, t) / 2 - 1.0f, y + MENU_ROW_H / 2 + 0.2f, x + w / 2 + ui_width(UI_REGULAR, 8.0f, t) / 2 + 1.0f, y + MENU_ROW_H / 2 + 0.2f, 0.5f, c);
+    }
+}
+
 static void draw_row(const ui *u, const menu_state *m, int i, float y, int pick) {
     char v[80];
     const char *name = NAMES[i] ? NAMES[i] : "Back";
@@ -307,6 +323,7 @@ static void draw_row(const ui *u, const menu_state *m, int i, float y, int pick)
     const uint32_t col = pick ? UI_WHITE : UI_TEXT;
     if (m->net_edit && i == m->net_edit) { draw_edit(u, m, MENU_VALUE_X, y, MENU_VALUE_W); return; }
     if (kind == MK_INPUTS) { draw_inputs(u, m, i, y, pick); return; }
+    if (i == MENU_FRAME_RATE) { draw_fps(u, m, y, pick); return; }
     if (kind == MK_SWITCH) toggle(u, MENU_VALUE_X, y + MENU_ROW_H / 2, is_on(m, i));
     value(m, i, v, sizeof v);
     if (kind == MK_SLIDER) {
@@ -493,7 +510,7 @@ static void draw_help(const ui *u, const menu_state *m) {
     else if (m->confirm)                                  { s = "Anything you have not saved in the game is lost."; c = UI_ORANGE; }
     else if (m->sel == MENU_FRAME_RATE && (m->fps == 120 || (m->fps == 60 && m->interp))) {
         if (m->interp) snprintf(line, sizeof line, "%d FPS: the game runs at %d, with blended pictures between.", m->fps, m->fps / 2);
-        else           snprintf(line, sizeof line, "120 FPS is experimental: some things are drawn wrong. 60 is recommended.");
+        else           snprintf(line, sizeof line, "120 FPS makes the game crash. Choose 60.");
         s = line;
         c = UI_ORANGE;
     } else if (m->sel == MENU_NET_SAVED && m->page == MENU_PAGE_NETWORK) {

@@ -1,4 +1,5 @@
 #include "join_prompt.h"
+#include "ui.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -149,92 +150,63 @@ int jp_key(join_prompt *p, int ch) {
     return 0;
 }
 
-static void fill(menu_image *img, int x, int y, int w, int h, uint32_t argb) {
-    for (int j = y; j < y + h; j++) {
-        if (j < 0 || j >= img->h) continue;
-        for (int i = x; i < x + w; i++)
-            if (i >= 0 && i < img->w) img->px[j * img->w + i] = argb;
-    }
-}
-
-static void frame(menu_image *img, int x, int y, int w, int h, uint32_t argb) {
-    fill(img, x, y, w, 1, argb);
-    fill(img, x, y + h - 1, w, 1, argb);
-    fill(img, x, y, 1, h, argb);
-    fill(img, x + w - 1, y, 1, h, argb);
-}
-
-#define YELLOW 0xFFD040u
-#define WHITE  0xFFFFFFu
-#define GREY   0x909090u
-#define RED    0xFF6060u
-
 void jp_draw(const join_prompt *p, menu_image *img) {
     if (!p->open) return;
+    const ui o = ui_on(img), *u = &o;
     int nf = 0;
     for (int f = JP_ADDR; f <= JP_PASS; f++) nf += shown(p, f);
-    const int extra = p->mode == JP_PASSWORD || (p->mode == JP_JOIN && p->error[0]) ? 12 : 0;
-    const int bw = 6 * 50, bh = 64 + 14 * nf + extra + (p->osk ? 40 : 0);
-    const int x = (img->w - bw) / 2, y = (img->h - bh) / 2;
-    fill(img, x - 1, y - 1, bw + 2, bh + 2, 0xFF6080A0u);
-    fill(img, x, y, bw, bh, 0xF0101820u);
-    menu_text(img, x + 8, y + 7, p->mode == JP_HOST ? "HOST A SESSION" : p->mode == JP_JOIN ? "JOIN A SESSION"
-                                 : "ROOM PASSWORD", YELLOW);
+    const char *say = p->mode == JP_PASSWORD ? (p->wrong ? "Wrong password: try again." : "This room needs a password.")
+                    : p->mode == JP_JOIN && p->error[0] ? p->error : NULL;
+    const int bad = p->mode != JP_PASSWORD || p->wrong;
+    const float w = 320.0f, h = 63.0f + 16.0f * (float)nf + (say ? 13.0f : 0.0f) + (p->osk ? 62.0f : 0.0f), x = (480.0f - w) / 2.0f, y = (272.0f - h) / 2.0f;
+    ui_dim(u, 0x70020A18u);
+    ui_panel(u, x, y, w, h);
+    ui_title(u, x + 0.8f, y + 0.8f, w - 1.6f, 15.0f);
+    ui_text(u, UI_BOLD, 9.0f, x + 10.0f, y + 5.0f, p->mode == JP_HOST ? "Host a session" : p->mode == JP_JOIN ? "Join a session" : "Room password", UI_WHITE);
 
-    int ry = y + 22;
-    if (p->mode == JP_PASSWORD) {
-        menu_text(img, x + 8, ry, p->wrong ? "WRONG PASSWORD: TRY AGAIN" : "THIS ROOM NEEDS A PASSWORD",
-                  p->wrong ? RED : GREY);
-        ry += 12;
-    }
-    if (p->mode == JP_JOIN && p->error[0]) {
-        menu_text(img, x + 8, ry, p->error, RED);
-        ry += 12;
-    }
+    float ry = y + 21.0f;
+    if (say) { ui_text_cut(u, UI_REGULAR, 8.2f, x + 12.0f, ry + 2.0f, w - 24.0f, say, bad ? UI_RED : UI_DIM); ry += 13.0f; }
     for (int f = JP_ADDR; f <= JP_PASS; f++) {
         if (!shown(p, f)) continue;
         const int sel = p->sel == f;
-        menu_text(img, x + 8, ry, f == JP_ADDR ? "HOST ADDRESS" : f == JP_PORT ? "PORT"
-                                  : p->mode == JP_HOST ? "PASSWORD (OPTIONAL)" : "PASSWORD", sel ? YELLOW : GREY);
-        const int lab = p->mode == JP_HOST && f == JP_PASS ? 21 : 14;
-        const int fx = x + 8 + 6 * lab, fw = f == JP_PORT ? 6 * 8 : bw - 6 * lab - 16;
-        fill(img, fx - 2, ry - 2, fw, 12, sel ? 0xFF283C54u : 0xFF1C2430u);
-        char shown_text[72];
-        if (f == JP_PASS) {
-            const size_t n = strlen(p->text[f]);
-            size_t i = 0;
-            for (; i < n && i < sizeof shown_text - 2; i++) shown_text[i] = '*';
-            shown_text[i] = '\0';
-            if (sel && !p->osk) strcat(shown_text, "_");
-        } else {
-            snprintf(shown_text, sizeof shown_text, "%s%s", p->text[f], sel && !p->osk ? "_" : "");
-        }
-        menu_text(img, fx, ry, shown_text, WHITE);
-        ry += 14;
+        const float fx = x + 116.0f, fw = f == JP_PORT ? 60.0f : w - 128.0f;
+        ui_text(u, sel ? UI_BOLD : UI_REGULAR, 8.6f, x + 12.0f, ry + 3.6f, f == JP_ADDR ? "Host address" : f == JP_PORT ? "Port" : p->mode == JP_HOST ? "Password (optional)" : "Password", sel ? UI_WHITE : UI_DIM);
+        ui_box(u, fx, ry, fw, 13.0f, 0, 3, 0, 3, sel ? 0xFF0B2A50u : 0xC0061427u, sel ? 0xFF061B38u : 0xC0061427u, sel ? UI_AMBER : 0x90608DB8u, sel ? 0.8f : 0.5f);
+        char t[72];
+        snprintf(t, sizeof t, "%s", p->text[f]);
+        if (f == JP_PASS) for (char *c = t; *c; c++) *c = '*';
+        const char *end = t;                                /* a long one: its end, where the typing is */
+        while (*end && ui_width(UI_REGULAR, 8.6f, end) > fw - 14.0f) end++;
+        const float tw = ui_text(u, UI_REGULAR, 8.6f, fx + 6.0f, ry + 3.6f, end, UI_WHITE);
+        if (sel) ui_box(u, fx + 6.6f + tw, ry + 2.4f, 0.9f, 8.2f, 0, 0, 0, 0, UI_AMBER, UI_AMBER, 0, 0);
+        ry += 16.0f;
     }
 
-    const char *ok = p->mode == JP_HOST ? "HOST" : p->mode == JP_JOIN ? "JOIN" : "OK";
-    const int b1 = x + 8 + 6 * 14, b2 = b1 + 6 * 10;
-    menu_text(img, b1, ry + 2, ok, p->sel == JP_OK ? YELLOW : WHITE);
-    menu_text(img, b2, ry + 2, "CANCEL", p->sel == JP_CANCEL ? YELLOW : WHITE);
-    if (p->sel == JP_OK) frame(img, b1 - 3, ry - 1, 6 * (int)strlen(ok) + 5, 11, YELLOW);
-    if (p->sel == JP_CANCEL) frame(img, b2 - 3, ry - 1, 6 * 6 + 5, 11, YELLOW);
-    ry += 18;
+    const char *name[2] = { p->mode == JP_HOST ? "Host" : p->mode == JP_JOIN ? "Join" : "OK", "Cancel" };
+    ry += 2.0f;
+    for (int i = 0; i < 2; i++) {
+        const float bx = x + 116.0f + (float)i * 66.0f;
+        const int sel = p->sel == (i ? JP_CANCEL : JP_OK);
+        if (sel) ui_pick(u, bx, ry, 60.0f, 14.0f);
+        else ui_box(u, bx, ry, 60.0f, 14.0f, 0, 3.5f, 0, 3.5f, 0xC0102846u, 0xC00A1B33u, UI_EDGE_LO, 0.5f);
+        ui_text_mid(u, sel ? UI_BOLD : UI_REGULAR, 8.8f, bx + 30.0f, ry + 4.0f, name[i], sel ? UI_WHITE : UI_TEXT);
+    }
+    ry += 20.0f;
 
     if (p->osk) {
-        const int kx = x + 30;
         for (int r = 0; r < JP_OSK_ROWS; r++)
             for (int c = 0; c < JP_OSK_COLS; c++) {
                 const int sel = r == p->osk_y && c == p->osk_x;
                 const char ch[2] = { OSK[p->osk_shift][r][c], 0 };
-                if (sel) frame(img, kx + c * 26 - 3, ry + r * 11 - 2, 13, 11, YELLOW);
-                menu_text(img, kx + c * 26, ry + r * 11, ch, sel ? YELLOW : WHITE);
+                const float kx = x + 24.0f + (float)c * 27.4f, ky = ry + (float)r * 14.0f;
+                if (sel) ui_pick(u, kx, ky, 25.0f, 12.6f);
+                else ui_box(u, kx, ky, 25.0f, 12.6f, 0, 2.5f, 0, 2.5f, 0xC0102846u, 0xC00A1B33u, 0x60608DB8u, 0.4f);
+                ui_text_mid(u, sel ? UI_BOLD : UI_REGULAR, 8.8f, kx + 12.5f, ky + 3.2f, ch, sel ? UI_WHITE : UI_TEXT);
             }
-        menu_text(img, x + 8, ry + JP_OSK_ROWS * 11 + 1,
-                  p->osk_shift ? "TRIANGLE: SHIFT (ON)  SQUARE: DELETE  START: DONE"
-                               : "TRIANGLE: SHIFT  SQUARE: DELETE  START: DONE", GREY);
-    } else {
-        menu_text(img, x + 8, ry, "CIRCLE / ENTER: ACCEPT   CROSS / ESC: BACK", GREY);
-        menu_text(img, x + 8, ry + 10, "PAD: CIRCLE ON A FIELD OPENS A KEYBOARD", GREY);
-    }
+        ry += JP_OSK_ROWS * 14.0f + 7.0f;
+        float px = x + 12.0f;
+        px += ui_button(u, px, ry, "TRIANGLE") + 3.0f; px += ui_text(u, UI_REGULAR, 7.6f, px, ry + 0.8f, p->osk_shift ? "Shift (on)" : "Shift", UI_TEXT) + 9.0f;
+        px += ui_button(u, px, ry, "SQUARE") + 3.0f;   px += ui_text(u, UI_REGULAR, 7.6f, px, ry + 0.8f, "Delete", UI_TEXT) + 9.0f;
+        px += ui_button(u, px, ry, "START") + 3.0f;    ui_text(u, UI_REGULAR, 7.6f, px, ry + 0.8f, "Done", UI_TEXT);
+    } else ui_prompts(u, x + 12.0f, ry + 1.0f);
 }

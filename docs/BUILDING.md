@@ -25,7 +25,7 @@ Nothing from the game is in this repository. The game's code is generated from y
    build_port.bat regen
    ```
 
-3. Put your disc image next to `port\build\Release\InfinityPlus1.exe`, or start the game with `--iso <file>`.
+3. Put your disc image next to `port\build\Release\InfinityPlus1.exe`, or start the game with `--iso <file>`. The first time, make a folder `GameData` there too: your saves go in it.
 4. For the English voices, run `InfinityPlus1.exe --english-voices <US .iso>` once.
 
 After that, `build_port.bat` on its own is enough. Use `regen` again only when you change the recompiler or one of these files in `port\`: `hooks.txt`, `fixes.txt`, `switches.txt`, `fps30.txt`, `siteload.txt`.

@@ -11,6 +11,7 @@ int  present_init(HWND wnd);
 int  present_frame(const uint32_t *px, int w, int h);
 void present_resized(void);
 int  present_active(void);
+int  present_ui(void);      /* the port's own windows (ui_layer.h) can be shown over the picture */
 
 /* The Direct3D 11 renderer draws on this device (present_device), so its
  * frames reach the window without leaving the GPU; each picture sets all the

@@ -18,10 +18,13 @@ enum {
     MI_ALT     = 1 << 7,    /* triangle */
     MI_SELECT  = 1 << 8,
     MI_SQUARE  = 1 << 9,
+    MI_L       = 1 << 10,   /* L, R: the category before, after */
+    MI_R       = 1 << 11,
 };
 
 #define MENU_PLUGIN_ROWS 12
-#define MENU_RA_ROWS 12
+#define MENU_RA_ROWS 6
+enum { RA_ALL, RA_UNLOCKED, RA_LOCKED, RA_TABS };   /* ACHIEVEMENTS' tabs; RA_ALL has the unlocked ones first */
 enum { MENU_GRAPHICS, MENU_HUD,
        MENU_HUD_SIZE, MENU_HIDE_HUD, MENU_MULTIPLIERS, MENU_TIMER, MENU_BUBBLES, MENU_HUD_BACK,
        MENU_AUDIO,
@@ -228,10 +231,13 @@ typedef struct {
     char     ra_password[NET_TEXT];
     int      ra_in;                         /* signed in: no name and password rows, SIGN OUT (menu_ra_signed_in) */
     char     ra_who[26];                    /* SIGN IN/OUT's value: who, or what is going on */
-    char     ra_state[26];                  /* ACHIEVEMENTS' value: "3 OF 40 >" */
-    int      ra_n, ra_first;                /* the list: how many, the first one shown */
+    char     ra_state[26];                  /* ACHIEVEMENTS' value: "3 OF 40" */
+    int      ra_n, ra_first;                /* how many there are; the tab's first one shown */
+    int      ra_tab;                        /* RA_ALL.. */
     int      (*ra_row)(int i, menu_ra_row *out);   /* 0: no such row */
     uint8_t  hidden[MENU_ITEMS];
+    int      view;                          /* the page's first line shown (menu_layout) */
+    int      confirm;                       /* RESTART GAME or QUIT GAME pressed once: again does it */
 
     uint32_t prev;
     int      hold;
@@ -297,9 +303,58 @@ typedef struct { uint32_t *px; int w, h, layer; } menu_image;
 
 void menu_draw(const menu_state *m, menu_image *img, int game_fps, const char *hotkey);
 
+/* Where the menu draws in a picture of w x h: all of it. */
 void menu_box(const menu_state *m, int w, int h, int *x, int *y, int *bw, int *bh);
 
+/* What a mouse did (main.c menu_mouse). */
+enum { PTR_MOVE, PTR_LEFT, PTR_RIGHT, PTR_WHEEL_UP, PTR_WHEEL_DOWN };
+/* A tap or a click at x, y of a picture of w x h. Returns MFX_*. */
 int menu_touch(menu_state *m, int w, int h, int x, int y);
+/* The mouse moved there: the row under it is picked. */
+void menu_hover(menu_state *m, int w, int h, int x, int y);
+
+/* ---- the layout, for menu_touch, menu_draw (menu_draw.c) and the tests; in the PSP's 480x272 ---- */
+#define MENU_LEFT_X   12.0f     /* the categories */
+#define MENU_LEFT_W   118.0f
+#define MENU_RIGHT_X  136.0f    /* the page */
+#define MENU_RIGHT_W  332.0f
+#define MENU_BODY_Y   33.0f
+#define MENU_BODY_H   182.0f
+#define MENU_ROWS_Y   (MENU_BODY_Y + 19.0f)
+#define MENU_ROW_H    13.0f
+#define MENU_LINES    12        /* lines of a page shown at once: more scroll */
+#define MENU_VALUE_X  (MENU_RIGHT_X + 152.0f)
+#define MENU_VALUE_W  166.0f    /* to the scroll bar */
+#define MENU_COL2_X   (MENU_VALUE_X + 84.0f)   /* CONTROLLER and KEYBOARD/MOUSE: the second input */
+#define MENU_TABS_Y   (MENU_BODY_Y + 17.0f)
+#define MENU_TAB_W    84.0f
+#define MENU_TAB_H    14.0f
+#define MENU_CARDS_Y  (MENU_TABS_Y + 18.0f)
+#define MENU_CARD_H   24.0f
+#define MENU_SLIDER_W 96.0f
+
+typedef struct { int item; const char *head; } menu_line;   /* a row, or (item < 0) a heading */
+#define MENU_MAX_LINES 40
+int menu_layout(const menu_state *m, menu_line *out);        /* the page's lines: how many */
+int menu_view(const menu_state *m);                          /* the first one shown, the picked one in sight */
+/* The page at the right: m's own, or on the main page the picked category's. 1 when it is only a preview. */
+int menu_right(const menu_state *m, menu_state *out);
+/* An item's place, 0 when it is not on the screen. */
+int menu_item_rect(const menu_state *m, int item, float *x, float *y, float *w, float *h);
+
+enum { MK_NONE, MK_SWITCH, MK_SLIDER, MK_CHOICE, MK_TEXT, MK_PAGE, MK_ACTION, MK_INPUTS };
+int menu_kind(const menu_state *m, int item);
+int menu_slider(const menu_state *m, int item, float *at);   /* its value 0..1; 0 when it is no slider */
+
+int         menu_opens_page(int item);                       /* MENU_PAGE_*, or -1 */
+int         menu_page_item(const menu_state *m, int page);   /* the item that opens it */
+int         menu_is_password(int item);
+int         menu_plugin_at(const menu_state *m, int row);    /* PLUGINS' row: the plugin, or -1 */
+int         menu_plugin_count(const menu_state *m);
+int         menu_ra_count(const menu_state *m, int tab);
+int         menu_ra_at(const menu_state *m, int i, menu_ra_row *out);   /* the tab's i-th one */
+/* SAVED SERVERS: the choices, the picked one, whether it is the extra "find on LAN" one, its address. */
+int         menu_saved_pick(const menu_state *m, int *extra, const char **addr);
 void fps_draw(const fps_meter *fm, menu_image *img);
 
 void fps_draw_both(const fps_meter *fm, const fps_meter *shown, menu_image *img);

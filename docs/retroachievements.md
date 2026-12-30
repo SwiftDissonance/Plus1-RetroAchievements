@@ -10,16 +10,16 @@ This is not part of the original ∞+1. Please don't ask its maintainer, or Retr
 2. In the game, open **F1 > RETROACHIEVEMENTS**.
 3. Type your **USER NAME** and **PASSWORD**, then choose **SIGN IN**.
 
-You stay signed in for the next time. **ACHIEVEMENTS** lists them all, with what each one asks for. An unlock shows as a line at the top of the screen.
+You stay signed in for the next time. **ACHIEVEMENTS** lists them all, with what each one asks for: the ones you have come first. Left and right switch between **All**, **Unlocked** and **Locked**. An unlock slides in at the top right of the screen.
 
 Until you sign in, nothing is sent to RetroAchievements.
 
 - **Your password is not kept.** After signing in, the game keeps your user name and a sign-in token from RetroAchievements in `retroachievements.json`, next to `Plus1.ini`. The token works like a password for your account: don't share that file. **SIGN OUT** deletes it.
-- **On Linux,** this needs libcurl (`libcurl.so.4`), which most systems have. Without it the page says **NOT AVAILABLE**.
+- **On Linux,** this needs libcurl (`libcurl.so.4`), which most systems have. Without it the page says **Not available**.
 
 ## Which discs work
 
-RetroAchievements recognises a disc image by its fingerprint. Yours has to be one of the [supported files for this game](https://retroachievements.org/game/18762/hashes). With any other, the page says **NONE FOR THIS DISC** and the game plays as usual.
+RetroAchievements recognises a disc image by its fingerprint. Yours has to be one of the [supported files for this game](https://retroachievements.org/game/18762/hashes). With any other, the page says **None for this disc** and the game plays as usual.
 
 Which achievements there are, and what they ask for, is decided on RetroAchievements, not here.
 
@@ -31,14 +31,14 @@ Unlocking pauses while something changes the game's own rules:
 
 | Paused while | The page says |
 | --- | --- |
-| a plugin is on | PAUSED: PLUGIN ON |
-| you are on a server whose rates for experience, drops, meseta or type points are not the game's own | PAUSED: SERVER RATES |
+| a plugin is on | Paused: plugin on |
+| you are on a server whose rates for experience, drops, meseta or type points are not the game's own | Paused: server rates |
 
 What you do during a pause doesn't unlock anything later.
 
 ## Without a connection
 
-If you start without a connection, the page says **SAVED; NO CONNECTION YET**, and the game tries again every minute. Achievements only count once you are signed in and the list has loaded.
+If you start without a connection, the page says **Saved; no connection yet**, and the game tries again every minute. Achievements only count once you are signed in and the list has loaded.
 
 If the connection drops while you play, unlocks are sent when it comes back. **If you close the game first, they are lost.**
 

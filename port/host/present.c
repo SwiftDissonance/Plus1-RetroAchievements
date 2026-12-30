@@ -1,5 +1,6 @@
 
 #include "present.h"
+#include "ui_layer.h"
 
 static int g_crop = 1;
 void present_set_crop(int on) { g_crop = on != 0; }
@@ -54,6 +55,11 @@ static ID3D11Buffer             *g_cb;               /* the picture's size, and 
 static ID3D11SamplerState       *g_smp, *g_smp_lin;  /* point (the picture), linear (FXAA's taps) */
 static int                       g_fxaa;              /* FXAA on the game's picture (present_set_fxaa) */
 static ID3D11RasterizerState    *g_rs;
+static ID3D11Texture2D          *g_ui_tex;            /* the port's own windows (ui_layer.h) */
+static ID3D11ShaderResourceView *g_ui_srv;
+static ID3D11PixelShader        *g_psu;               /* as psl, smooth: another size than the window's is no staircase */
+static int g_ui_w, g_ui_h;
+static unsigned g_ui_have;
 static int g_tex_w, g_tex_h, g_buf_w, g_buf_h, g_resize, g_ok;
 
 /* PS = (the picture's width and height in texels, window pixels per texel, 1: FXAA). psl draws
@@ -110,7 +116,8 @@ static const char BLIT_SRC[] =
     "    else c = t.Sample(s, i.uv).rgb;\n"
     "    return float4(c, 1);\n"
     "}\n"
-    "float4 psl(V i) : SV_Target { float4 c = t.Sample(s, i.uv); if (c.a <= 0.0) discard; return c; }\n";
+    "float4 psl(V i) : SV_Target { float4 c = t.Sample(s, i.uv); if (c.a <= 0.0) discard; return c; }\n"
+    "float4 psu(V i) : SV_Target { return t.Sample(sl, i.uv); }\n";
 
 static ID3DBlob *compile(const char *entry, const char *target) {
     ID3DBlob *code = NULL, *err = NULL;
@@ -139,17 +146,21 @@ static int make_rtv(void) {
     return FAILED(hr) ? -1 : 0;
 }
 
-static int make_texture(int w, int h) {
-    if (g_srv) { ID3D11ShaderResourceView_Release(g_srv); g_srv = NULL; }
-    if (g_tex) { ID3D11Texture2D_Release(g_tex); g_tex = NULL; }
+static int new_texture(int w, int h, ID3D11Texture2D **tex, ID3D11ShaderResourceView **srv) {
     D3D11_TEXTURE2D_DESC d;
     memset(&d, 0, sizeof d);
     d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = 1; d.ArraySize = 1;
     d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_DYNAMIC;
     d.BindFlags = D3D11_BIND_SHADER_RESOURCE; d.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-    if (FAILED(ID3D11Device_CreateTexture2D(g_dev, &d, NULL, &g_tex))) return -1;
-    if (FAILED(ID3D11Device_CreateShaderResourceView(g_dev, (ID3D11Resource *)g_tex, NULL, &g_srv))) return -1;
+    if (FAILED(ID3D11Device_CreateTexture2D(g_dev, &d, NULL, tex))) return -1;
+    return FAILED(ID3D11Device_CreateShaderResourceView(g_dev, (ID3D11Resource *)*tex, NULL, srv)) ? -1 : 0;
+}
+
+static int make_texture(int w, int h) {
+    if (g_srv) { ID3D11ShaderResourceView_Release(g_srv); g_srv = NULL; }
+    if (g_tex) { ID3D11Texture2D_Release(g_tex); g_tex = NULL; }
+    if (new_texture(w, h, &g_tex, &g_srv) != 0) return -1;
     g_tex_w = w; g_tex_h = h;
     return 0;
 }
@@ -198,11 +209,12 @@ int present_init(HWND wnd) {
     IDXGIFactory_Release(fac); IDXGIAdapter_Release(ad); IDXGIDevice_Release(xd);
     if (FAILED(hr)) { fprintf(stderr, "present: no swap chain (0x%08lX); using GDI\n", (unsigned long)hr); return -1; }
 
-    ID3DBlob *vsb = compile("vsb", "vs_4_0"), *psb = compile("psb", "ps_4_0"), *psl = compile("psl", "ps_4_0");
+    ID3DBlob *vsb = compile("vsb", "vs_4_0"), *psb = compile("psb", "ps_4_0"), *psl = compile("psl", "ps_4_0"), *psu = compile("psu", "ps_4_0");
     if (!vsb || !psb) return -1;
     ID3D11Device_CreateVertexShader(g_dev, ID3D10Blob_GetBufferPointer(vsb), ID3D10Blob_GetBufferSize(vsb), NULL, &g_vs);
     ID3D11Device_CreatePixelShader(g_dev, ID3D10Blob_GetBufferPointer(psb), ID3D10Blob_GetBufferSize(psb), NULL, &g_ps);
     if (psl) { ID3D11Device_CreatePixelShader(g_dev, ID3D10Blob_GetBufferPointer(psl), ID3D10Blob_GetBufferSize(psl), NULL, &g_psl); ID3D10Blob_Release(psl); }
+    if (psu) { ID3D11Device_CreatePixelShader(g_dev, ID3D10Blob_GetBufferPointer(psu), ID3D10Blob_GetBufferSize(psu), NULL, &g_psu); ID3D10Blob_Release(psu); }
     ID3D10Blob_Release(vsb); ID3D10Blob_Release(psb);
     {
         D3D11_BLEND_DESC bd;
@@ -244,6 +256,7 @@ int present_init(HWND wnd) {
 
 void present_resized(void) { g_resize = 1; }
 int present_active(void) { return g_ok; }
+int present_ui(void) { return g_ok && g_psu && g_bs_over; }
 
 void present_set_fxaa(int on) { g_fxaa = on != 0; }
 int  present_fxaa(void) { return g_fxaa; }
@@ -318,7 +331,34 @@ static void draw_pass(ID3D11ShaderResourceView *srv, int tw, int th, ID3D11Pixel
     ID3D11DeviceContext_OMSetBlendState(g_ctx, NULL, NULL, 0xFFFFFFFFu);
 }
 
+/* The port's own windows over the finished picture. */
+static void draw_ui(void) {
+    int w, h;
+    unsigned serial;
+    if (!present_ui()) return;
+    const uint32_t *px = ui_layer_lock(&w, &h, &serial);
+    if (!px) return;
+    if (!g_ui_srv || w != g_ui_w || h != g_ui_h) {
+        if (g_ui_srv) { ID3D11ShaderResourceView_Release(g_ui_srv); g_ui_srv = NULL; }
+        if (g_ui_tex) { ID3D11Texture2D_Release(g_ui_tex); g_ui_tex = NULL; }
+        if (new_texture(w, h, &g_ui_tex, &g_ui_srv) != 0) { ui_layer_unlock(); return; }
+        g_ui_w = w; g_ui_h = h;
+        g_ui_have = serial - 1;
+    }
+    if (serial != g_ui_have) {
+        D3D11_MAPPED_SUBRESOURCE m;
+        if (SUCCEEDED(ID3D11DeviceContext_Map(g_ctx, (ID3D11Resource *)g_ui_tex, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
+            for (int y = 0; y < h; y++) memcpy((uint8_t *)m.pData + (size_t)y * m.RowPitch, px + (size_t)y * w, (size_t)w * 4);
+            ID3D11DeviceContext_Unmap(g_ctx, (ID3D11Resource *)g_ui_tex, 0);
+            g_ui_have = serial;
+        }
+    }
+    ui_layer_unlock();
+    draw_pass(g_ui_srv, w, h, g_psu, 0, g_bs_over);
+}
+
 static int end_frame(void) {
+    draw_ui();
     /* No vsync wait: the scheduler paces frames to the vblank. And no wait at all on a
      * flip-model chain: this runs on the game's thread, so when the picture before has not been
      * taken yet (the GPU behind, or the compositor) this one is dropped and the next one shown.

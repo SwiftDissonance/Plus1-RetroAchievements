@@ -8,7 +8,8 @@ Which licence covers which file (the texts are in this folder)
     plugins (Apache 2.0 with LLVM exceptions, WAMR-LICENSE.txt; its WASI part:
     WAMR-WASI-LICENSE.txt); for RetroAchievements, the RecompAchievements SDK
     (RecompAchievements-LICENSE.txt), rcheevos (MIT, rcheevos-LICENSE.txt) and cJSON (MIT,
-    cJSON-LICENSE.txt).
+    cJSON-LICENSE.txt); the settings menu's letters, M PLUS Rounded 1c (SIL Open Font License
+    1.1, MPLUS-Rounded-OFL.txt).
     Windows only: webview (MIT, webview-LICENSE.txt) and Microsoft's WebView2.h (BSD-style,
     WebView2-LICENSE.txt) for "open website", whose page Windows' own Edge WebView2 draws.
 

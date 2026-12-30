@@ -21,11 +21,13 @@ Every part of ∞+1, who made it, and its licence. The licence texts are next to
 | `port/third_party/recomp_achievements/` | the [RecompAchievements](https://github.com/elripalda/RecompAchievements) SDK (commit `493eca8`), for RetroAchievements; unchanged | Ripalda | its own licence, which lets an open-source game use it under the game's licence: here MIT |
 | `port/third_party/recomp_achievements/third_party/rcheevos/` | [rcheevos](https://github.com/RetroAchievements/rcheevos) (commit `eea6461`) | RetroAchievements | MIT |
 | `port/third_party/recomp_achievements/third_party/cjson/` | [cJSON](https://github.com/DaveGamble/cJSON) | Dave Gamble and contributors | MIT |
+| `port/third_party/mplus/` | [M PLUS Rounded 1c](https://github.com/coz-m/MPLUS_FONTS), cut down to Latin letters: the settings menu's font | The M+ FONTS Project Authors | SIL Open Font License 1.1 |
+| `port/host/ui.c`, `ui_layer.c`, `menu_draw.c` | the settings menu's look: shapes drawn by this code, in the style of the game's windows, with nothing taken from the game | this fork | MIT |
 | `port/host/achievements.c`, `.h`, `port/cmake/retroachievements/` | RetroAchievements in the game, and its settings pages | this fork | MIT |
 
 The commits named above are the original authors' versions; whatever differs from them is this project's.
 
-This repository is a fork of [∞+1](https://gitlab.com/rolandhazoto/Plus1) (commit `2c05d2c`), which "this project" means above. The fork adds RetroAchievements.
+This repository is a fork of [∞+1](https://gitlab.com/rolandhazoto/Plus1) (commit `2c05d2c`), which "this project" means above. The fork adds RetroAchievements and a new look for the settings menu.
 
 ## Downloaded for a build
 

@@ -3,6 +3,7 @@
 
 #include "notice.h"
 #include "plus1_version.h"
+#include "ui.h"
 
 #include <rl_achievements.h>
 #include <rl_retroachievements.h>
@@ -37,6 +38,8 @@ static void nap(void) { const struct timespec t = { 0, 10000000 }; nanosleep(&t,
 
 #define PSP_OWN_RAM 0x02000000u   /* the PSP-1000's 32 MB; what is above is the port's own (extram.c) */
 #define CHALLENGES 4
+#define POPS 8
+#define POP_MS 6500u
 
 typedef struct { char title[80], desc[200], progress[24]; unsigned points; int unlocked; } ach_row;
 
@@ -51,6 +54,9 @@ static struct {
     int      waiting;             /* the remembered sign-in had no connection: the SDK tries it again every minute */
     char     last_bad[200];       /* the last failure shown: the retries, one a minute, do not repeat it */
     uint64_t unlock_at;
+    struct { char title[100], text[200]; unsigned points; } pop[POPS];   /* unlocks to show, one after another */
+    int      pops;
+    uint64_t pop_at;              /* since when the first one shows */
     char     progress[64];
     struct { uint32_t id; char title[64]; } challenge[CHALLENGES];
 } A;
@@ -177,8 +183,15 @@ static void on_notice(const rl_ra_notice_t *n, void *ud) {
     case RL_RA_NOTICE_UNLOCK:
         A.dirty = 1;
         A.unlock_at = now_ms();
-        snprintf(line, sizeof line, "unlocked %s (%u): %s", title, (unsigned)n->points, text);
-        say(line, 8000, RGB_UNLOCK);
+        if (A.pops == POPS) {      /* more at once than anyone could read: as a message */
+            snprintf(line, sizeof line, "unlocked %s (%u): %s", title, (unsigned)n->points, text);
+            say(line, 8000, RGB_UNLOCK);
+            break;
+        }
+        snprintf(A.pop[A.pops].title, sizeof A.pop[0].title, "%s", title);
+        snprintf(A.pop[A.pops].text, sizeof A.pop[0].text, "%s", text);
+        A.pop[A.pops].points = n->points;
+        if (!A.pops++) A.pop_at = now_ms();
         break;
     case RL_RA_NOTICE_COMPLETED:
         say(title, 12000, RGB_UNLOCK);
@@ -224,18 +237,55 @@ static void on_log(const char *line, void *ud) {
     if (A.log) A.log("[achievements] %s", line);
 }
 
-void ach_draw(menu_image *im) {
-    int y = im->h - 12;
-    if (!A.on || A.pause) return;
-    if (A.progress[0]) { menu_text(im, 5, y + 1, A.progress, 0x000000u); menu_text(im, 4, y, A.progress, 0xFFFFFFu); y -= 11; }
-    for (int i = 0; i < CHALLENGES; i++) {
-        if (!A.challenge[i].id) continue;
-        char line[72];
-        snprintf(line, sizeof line, "! %s", A.challenge[i].title);
-        menu_text(im, 5, y + 1, line, 0x000000u);
-        menu_text(im, 4, y, line, 0xFFD040u);
-        y -= 11;
+/* The first of the unlocks to show: slides in at the top right, stays, slides out; then the next one. */
+static void pop_draw(const ui *u) {
+    const uint64_t t = now_ms() - A.pop_at;
+    if (t >= POP_MS) {
+        memmove(A.pop, A.pop + 1, sizeof A.pop - sizeof A.pop[0]);
+        A.pops--;
+        A.pop_at = now_ms();
+        return;
     }
+    const float w = 212.0f, h = 38.0f, part = t < 250 ? (float)t / 250.0f : t > POP_MS - 250 ? (float)(POP_MS - t) / 250.0f : 1.0f;
+    const float x = 480.0f - (w + 10.0f) * part * (2.0f - part), y = 10.0f;
+    char line[40];
+    ui_panel(u, x, y, w, h);
+    ui_badge(u, x + 19.0f, y + h / 2, 11.0f, 1);
+    ui_text(u, UI_BOLD, 7.2f, x + 37.0f, y + 5.4f, "Achievement unlocked", UI_CYAN);
+    snprintf(line, sizeof line, "%u pts", A.pop[0].points);
+    ui_text_right(u, UI_BOLD, 7.6f, x + w - 11.0f, y + 5.2f, line, UI_AMBER);
+    ui_text_cut(u, UI_BOLD, 9.4f, x + 37.0f, y + 14.6f, w - 48.0f, A.pop[0].title, UI_WHITE);
+    ui_text_cut(u, UI_REGULAR, 7.6f, x + 37.0f, y + 26.4f, w - 48.0f, A.pop[0].text, UI_DIM);
+}
+
+static void line_draw(const ui *u, float *y, const char *text, uint32_t c) {
+    const float w = ui_width(UI_BOLD, 7.8f, text) + 14.0f;
+    ui_box(u, 6.0f, *y - 12.0f, w, 12.0f, 0, 3.5f, 0, 3.5f, 0xD0123158u, 0xD0081A36u, UI_EDGE_LO, 0.5f);
+    ui_text(u, UI_BOLD, 7.8f, 13.0f, *y - 8.8f, text, c);
+    *y -= 14.0f;
+}
+
+static int lines_shown(int hud) {
+    if (!A.on || A.pause || !hud) return 0;
+    for (int i = 0; i < CHALLENGES; i++) if (A.challenge[i].id) return 1;
+    return A.progress[0] != 0;
+}
+
+int ach_drawing(int hud) { return A.pops > 0 ? 2 : lines_shown(hud); }
+
+void ach_draw(menu_image *im, int hud) {
+    const ui u = ui_on(im);
+    float y = 266.0f;
+    if (lines_shown(hud)) {
+        if (A.progress[0]) line_draw(&u, &y, A.progress, UI_WHITE);
+        for (int i = 0; i < CHALLENGES; i++) {
+            if (!A.challenge[i].id) continue;
+            char line[72];
+            snprintf(line, sizeof line, "Challenge: %.60s", A.challenge[i].title);
+            line_draw(&u, &y, line, UI_AMBER);
+        }
+    }
+    if (A.pops) pop_draw(&u);
 }
 
 /* ---- running it ---------------------------------------------------------- */
@@ -306,12 +356,12 @@ void ach_to_menu(menu_state *m) {
         char user[40];
         ach_ascii(rl_ra_user(), user, sizeof user);
         snprintf(m->ra_who, sizeof m->ra_who, "%.24s", user);
-    } else snprintf(m->ra_who, sizeof m->ra_who, "%s", st == RL_RA_OFF ? "NOT AVAILABLE" : st == RL_RA_SIGNING_IN ? "SIGNING IN..."
-                                                            : A.waiting ? "SAVED; NO CONNECTION YET" : "");
-    if (st == RL_RA_ACTIVE && A.pause) snprintf(m->ra_state, sizeof m->ra_state, "%s", A.pause == ACH_PAUSE_PLUGINS ? "PAUSED: PLUGIN ON >" : "PAUSED: SERVER RATES >");
-    else if (st == RL_RA_ACTIVE) snprintf(m->ra_state, sizeof m->ra_state, "%d OF %d >", A.unlocked, A.n);
-    else snprintf(m->ra_state, sizeof m->ra_state, "%s", st == RL_RA_LOADING ? "LOADING..." : st == RL_RA_NO_GAME ? "NONE FOR THIS DISC >"
-                                                        : in && !A.have_iso ? "NO DISC IMAGE >" : in ? "WAITING... >" : ">");
+    } else snprintf(m->ra_who, sizeof m->ra_who, "%s", st == RL_RA_OFF ? "Not available" : st == RL_RA_SIGNING_IN ? "Signing in..."
+                                                            : A.waiting ? "Saved; no connection yet" : "");
+    if (st == RL_RA_ACTIVE && A.pause) snprintf(m->ra_state, sizeof m->ra_state, "%s", A.pause == ACH_PAUSE_PLUGINS ? "Paused: plugin on" : "Paused: server rates");
+    else if (st == RL_RA_ACTIVE) snprintf(m->ra_state, sizeof m->ra_state, "%d of %d", A.unlocked, A.n);
+    else snprintf(m->ra_state, sizeof m->ra_state, "%s", st == RL_RA_LOADING ? "Loading..." : st == RL_RA_NO_GAME ? "None for this disc"
+                                                        : in && !A.have_iso ? "No disc image" : in ? "Waiting..." : "");
 }
 
 void ach_from_menu(menu_state *m) {

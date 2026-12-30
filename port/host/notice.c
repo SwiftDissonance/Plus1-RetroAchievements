@@ -1,4 +1,5 @@
 #include "notice.h"
+#include "ui.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -52,17 +53,17 @@ void notice_post_rgb(const char *text_in, unsigned ms, uint32_t rgb) {
     UNLOCK();
 }
 
-static void shade(menu_image *im, int x, int y, int w, int h) {
-    for (int j = y < 0 ? 0 : y; j < y + h && j < im->h; j++)
-        for (int i = x < 0 ? 0 : x; i < x + w && i < im->w; i++) {
-            uint32_t *p = &im->px[j * im->w + i];
-            const uint32_t d = *p;
-            *p = 0xFF000000u | ((d >> 2) & 0x3F3F3Fu);
-        }
+int notice_showing(void) {
+    int n = 0;
+    LOCK();
+    const uint64_t now = now_ms();
+    for (int i = 0; i < NOTICES; i++) n += g_note[i].until > now;
+    UNLOCK();
+    return n;
 }
 
-/* Oldest first, each wrapped at the screen's width (6-pixel cells), under the plugins' toasts. */
-void notice_draw(menu_image *im) {
+/* Oldest first, each in a strip of its own, on as many lines as it needs, from the line `top` down. */
+void notice_draw(menu_image *im, int top) {
     char text[NOTICES][260];
     uint32_t rgb[NOTICES];
     uint64_t until[NOTICES];
@@ -70,30 +71,34 @@ void notice_draw(menu_image *im) {
     for (int i = 0; i < NOTICES; i++) { memcpy(text[i], g_note[i].text, sizeof text[i]); until[i] = g_note[i].until; rgb[i] = g_note[i].rgb; }
     UNLOCK();
     const uint64_t now = now_ms();
-    const int cols = (im->w - 16) / 6;
-    int y = 40;
+    const ui u = ui_on(im);
+    const float size = 8.4f, most = 400.0f;
+    float y = (float)top;
     for (int pass = 0; pass < NOTICES; pass++) {
-        int k = -1;
+        int k = -1, lines;
         for (int i = 0; i < NOTICES; i++)
             if (until[i] > now && (k < 0 || until[i] < until[k])) k = i;
         if (k < 0) break;
-        const char *s = text[k];
         until[k] = 0;
-        while (*s && y < im->h - 12) {
-            int n = (int)strlen(s);
-            if (n > cols) {
-                n = cols;
-                while (n > cols / 2 && s[n] != ' ') n--;
-            }
-            char line[260];
-            snprintf(line, sizeof line, "%.*s", n, s);
-            const int w = menu_text_width(line) + 8, x = (im->w - w) / 2;
-            shade(im, x, y - 3, w, 13);
-            menu_text(im, x + 4, y, line, rgb[k]);
-            y += 13;
-            s += n;
-            while (*s == ' ') s++;
+        float w = 0.0f;
+        char line[260];
+        const char *next = text[k];
+        for (lines = 0; *next; lines++) {
+            const char *s = next;
+            snprintf(line, sizeof line, "%.*s", ui_wrap(UI_REGULAR, size, most, s, &next), s);
+            const float lw = ui_width(UI_REGULAR, size, line);
+            if (lw > w) w = lw;
         }
-        y += 3;
+        const float h = 11.0f * (float)lines + 5.0f, x = (480.0f - w) / 2.0f;
+        if (y + h > 268.0f) break;
+        ui_box(&u, x - 11.0f, y, w + 22.0f, h, 0, 4, 0, 4, 0xFF123158u, 0xFF081A36u, UI_EDGE, 0.6f);
+        ui_box(&u, x - 10.4f, y + 0.6f, 2.0f, h - 1.2f - 4.0f, 0, 0, 0, 0, 0xFF000000u | rgb[k], 0xFF000000u | rgb[k], 0, 0);
+        next = text[k];
+        for (int l = 0; *next; l++) {
+            const char *s = next;
+            snprintf(line, sizeof line, "%.*s", ui_wrap(UI_REGULAR, size, most, s, &next), s);
+            ui_text(&u, UI_REGULAR, size, x, y + 5.0f + 11.0f * (float)l, line, 0xFF000000u | rgb[k]);
+        }
+        y += h + 3.0f;
     }
 }

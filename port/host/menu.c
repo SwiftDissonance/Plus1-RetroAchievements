@@ -5,8 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int plugin_at(const menu_state *m, int idx);
-static int plugin_count(const menu_state *m);
+#define plugin_at    menu_plugin_at
+#define plugin_count menu_plugin_count
+#define is_password  menu_is_password
+#define opens_page   menu_opens_page
 
 #define REPEAT_DELAY 20
 #define REPEAT_EVERY  6
@@ -137,7 +139,7 @@ int menu_ren_parse(const char *s) {
 
 uint32_t menu_inputs_from_psp(uint32_t psp, uint8_t ax, uint8_t ay) {
     enum { P_START = 0x0008, P_UP = 0x0010, P_RIGHT = 0x0020, P_DOWN = 0x0040, P_LEFT = 0x0080,
-           P_TRIANGLE = 0x1000, P_CIRCLE = 0x2000, P_CROSS = 0x4000, P_SQUARE = 0x8000, P_SELECT = 0x0001 };
+           P_L = 0x0100, P_R = 0x0200, P_TRIANGLE = 0x1000, P_CIRCLE = 0x2000, P_CROSS = 0x4000, P_SQUARE = 0x8000, P_SELECT = 0x0001 };
     uint32_t m = 0;
     if ((psp & P_UP) || ay < 64)     m |= MI_UP;
     if ((psp & P_DOWN) || ay > 192)  m |= MI_DOWN;
@@ -148,6 +150,8 @@ uint32_t menu_inputs_from_psp(uint32_t psp, uint8_t ax, uint8_t ay) {
     if (psp & P_TRIANGLE)            m |= MI_ALT;
     if (psp & P_SQUARE)              m |= MI_SQUARE;
     if (psp & P_SELECT)              m |= MI_SELECT;
+    if (psp & P_L)                   m |= MI_L;
+    if (psp & P_R)                   m |= MI_R;
     return m;
 }
 
@@ -215,7 +219,7 @@ static int step_rs(int *step, int dir) {
 
 /* ---- SETTINGS > NETWORK: the text items and their editor ---------------------------------- */
 
-static int is_password(int item) { return item == MENU_NET_PASSWORD || item == MENU_RA_PASSWORD; }
+int is_password(int item) { return item == MENU_NET_PASSWORD || item == MENU_RA_PASSWORD; }
 
 static int is_net_text(int item) {
     return item == MENU_RA_USER || item == MENU_RA_PASSWORD || item == MENU_NET_SERVER || item == MENU_NET_HOST_PORT || item == MENU_NET_JOIN || item == MENU_NET_ACCOUNT || item == MENU_NET_PASSWORD;
@@ -379,7 +383,12 @@ static int net_pick_n(const menu_state *m) {
 }
 static int net_pick_virtual(const menu_state *m, int i) { return i >= net_saved_n(m); }
 static const char *net_pick_addr(const menu_state *m, int i) { return net_pick_virtual(m, i) ? "auto" : m->net_saved[i]; }
-#define NET_AUTO_LABEL "AUTO (FIND ON LAN)"
+int menu_saved_pick(const menu_state *m, int *extra, const char **addr) {
+    const int k = m->net_saved_sel < net_pick_n(m) ? m->net_saved_sel : 0;
+    *extra = net_pick_virtual(m, k);
+    *addr = net_pick_addr(m, k);
+    return k;
+}
 
 /* The host part of "host:port", "[v6]:port" or a bare host. */
 static void host_of(const char *addr, char *out, size_t cap) {
@@ -577,16 +586,14 @@ int menu_page_of(int item) {
          : item >= MENU_RS_ON ? MENU_PAGE_CONTROLS : MENU_PAGE_MAIN;
 }
 
-static int g_plugin_mode;
-
-static int page_item(int page) {
+int menu_page_item(const menu_state *m, int page) {
     return page == MENU_PAGE_RA ? MENU_RA : page == MENU_PAGE_RA_LIST ? MENU_RA_LIST : page == MENU_PAGE_HUD ? MENU_HUD : page == MENU_PAGE_AUDIO ? MENU_AUDIO : page == MENU_PAGE_NETWORK ? MENU_NETWORK : page == MENU_PAGE_TESTS ? MENU_TESTS : page == MENU_PAGE_GRAPHICS ? MENU_GRAPHICS
-         : page == MENU_PAGE_PLUGINS ? (g_plugin_mode ? MENU_PLUGIN_SETTINGS : MENU_PLUGINS)
+         : page == MENU_PAGE_PLUGINS ? (m->plugin_mode ? MENU_PLUGIN_SETTINGS : MENU_PLUGINS)
          : page == MENU_PAGE_KEYS ? MENU_KEYS : page == MENU_PAGE_PAD ? MENU_PAD : MENU_CONTROLS;
 }
 static int parent_page(int page) { return page == MENU_PAGE_RA_LIST ? MENU_PAGE_RA : page == MENU_PAGE_KEYS || page == MENU_PAGE_PAD ? MENU_PAGE_CONTROLS : MENU_PAGE_MAIN; }
 
-static int opens_page(int item) {
+int opens_page(int item) {
     return item == MENU_RA ? MENU_PAGE_RA : item == MENU_RA_LIST ? MENU_PAGE_RA_LIST : item == MENU_HUD ? MENU_PAGE_HUD : item == MENU_AUDIO ? MENU_PAGE_AUDIO : item == MENU_NETWORK ? MENU_PAGE_NETWORK : item == MENU_CONTROLS ? MENU_PAGE_CONTROLS : item == MENU_TESTS ? MENU_PAGE_TESTS
          : item == MENU_GRAPHICS ? MENU_PAGE_GRAPHICS
          : item == MENU_PLUGINS || item == MENU_PLUGIN_SETTINGS ? MENU_PAGE_PLUGINS
@@ -600,14 +607,14 @@ static int is_back(int item) {
 
 static int is_plugin_row(int item) { return item >= MENU_PLUGIN_FIRST && item < MENU_PLUGINS_BACK; }
 
-static int plugin_count(const menu_state *m) {
+int plugin_count(const menu_state *m) {
     if (!m->plugin_mode) return m->plugin_n;
     int n = 0;
     for (int k = 0; k < m->plugin_n; k++) n += m->plugin_has_settings && m->plugin_has_settings(k);
     return n;
 }
 
-static int plugin_at(const menu_state *m, int idx) {
+int plugin_at(const menu_state *m, int idx) {
     if (!m->plugin_mode) return idx;
     for (int k = 0; k < m->plugin_n; k++)
         if (m->plugin_has_settings && m->plugin_has_settings(k) && idx-- == 0) return k;
@@ -620,19 +627,38 @@ static int plugin_rows(const menu_state *m) {
 }
 
 static int is_ra_row(int item) { return item >= MENU_RA_FIRST && item < MENU_RA_LIST_BACK; }
-static int ra_rows(const menu_state *m) { return m->ra_n <= 0 ? 1 : m->ra_n < MENU_RA_ROWS ? m->ra_n : MENU_RA_ROWS; }
+
+static int ra_in_tab(int tab, const menu_ra_row *a) { return tab == RA_ALL || (tab == RA_UNLOCKED) == (a->unlocked != 0); }
+int menu_ra_count(const menu_state *m, int tab) {
+    menu_ra_row a;
+    int n = 0;
+    if (tab == RA_ALL) return m->ra_n;
+    for (int k = 0; k < m->ra_n && m->ra_row; k++) n += m->ra_row(k, &a) && ra_in_tab(tab, &a);
+    return n;
+}
+/* The unlocked ones first, then the locked ones, each in RetroAchievements' order. */
+int menu_ra_at(const menu_state *m, int i, menu_ra_row *out) {
+    for (int locked = 0; i >= 0 && locked < 2; locked++)
+        for (int k = 0; k < m->ra_n && m->ra_row; k++)
+            if (m->ra_row(k, out) && (out->unlocked == 0) == locked && ra_in_tab(m->ra_tab, out) && i-- == 0) return 1;
+    return 0;
+}
+static int ra_rows(const menu_state *m) {
+    const int n = menu_ra_count(m, m->ra_tab);
+    return n <= 0 ? 1 : n < MENU_RA_ROWS ? n : MENU_RA_ROWS;
+}
 
 static int shown(const menu_state *m, int item) {
+    if (item == MENU_RA_LIST_BACK) return 0;           /* only marks the end: Cross goes back */
     if (is_ra_row(item) && item - MENU_RA_FIRST >= ra_rows(m)) return 0;
     if (is_plugin_row(item) && item - MENU_PLUGIN_FIRST >= plugin_rows(m)) return 0;
     return !m->hidden[item] && menu_page_of(item) == m->page;
 }
 
 static void open_page(menu_state *m, int item) {
-    if (item == MENU_RA_LIST) m->ra_first = 0;
+    if (item == MENU_RA_LIST) m->ra_first = m->ra_tab = 0;
     if (item == MENU_PLUGINS || item == MENU_PLUGIN_SETTINGS) {
         m->plugin_mode = item == MENU_PLUGIN_SETTINGS;
-        g_plugin_mode = m->plugin_mode;
         m->plugin_first = 0;
     }
 }
@@ -645,9 +671,35 @@ static void go_page(menu_state *m, int page, int sel) {
     while (m->sel < MENU_ITEMS - 1 && !shown(m, m->sel)) m->sel++;
 }
 
+static void ra_tab_set(menu_state *m, int tab) {
+    m->ra_tab = tab;
+    m->ra_first = 0;
+    m->sel = MENU_RA_FIRST;
+}
+
+/* L and R: the category before or after this one. */
+static void next_category(menu_state *m, int dir) {
+    int at = m->page;
+    while (parent_page(at) != MENU_PAGE_MAIN) at = parent_page(at);
+    int item = menu_page_item(m, at);
+    do item = (item + dir + MENU_ITEMS) % MENU_ITEMS;
+    while (m->hidden[item] || menu_page_of(item) != MENU_PAGE_MAIN || opens_page(item) < 0);
+    open_page(m, item);
+    go_page(m, opens_page(item), -1);
+}
+
+/* RESTART GAME and QUIT GAME ask first: what is not saved in the game would be lost. */
+static int leave_game(menu_state *m) {
+    if (m->confirm != m->sel) { m->confirm = m->sel; return 0; }
+    m->confirm = 0;
+    m->open = 0;
+    return MFX_CLOSED | MFX_QUIT | (m->sel == MENU_RESTART ? MFX_RESTART : 0);
+}
+
 void menu_ra_signed_in(menu_state *m, int in) {
     if (m->page == MENU_PAGE_RA_LIST) {            /* the list can get shorter (another account) */
-        if (m->ra_first > m->ra_n - ra_rows(m)) m->ra_first = m->ra_n > ra_rows(m) ? m->ra_n - ra_rows(m) : 0;
+        const int n = menu_ra_count(m, m->ra_tab), rows = ra_rows(m);
+        if (m->ra_first > n - rows) m->ra_first = n > rows ? n - rows : 0;
         if (is_ra_row(m->sel) && !shown(m, m->sel)) m->sel = MENU_RA_FIRST;
     }
     if (in == m->ra_in) return;
@@ -658,7 +710,7 @@ void menu_ra_signed_in(menu_state *m, int in) {
     if (m->sel == MENU_RA_USER || m->sel == MENU_RA_PASSWORD) m->sel = MENU_RA_SIGN;
 }
 
-int menu_update(menu_state *m, uint32_t held, uint32_t latched) {
+static int update(menu_state *m, uint32_t held, uint32_t latched) {
     const uint32_t press = (held & ~m->prev) | latched;
     m->prev = held;
     int fx = 0;
@@ -668,6 +720,7 @@ int menu_update(menu_state *m, uint32_t held, uint32_t latched) {
         m->pad_wait = m->pad_msg = 0;
         m->net_edit = 0;
         m->net_confirm = 0;
+        m->confirm = 0;
         if (press & MI_TOGGLE) { m->open = 1; go_page(m, MENU_PAGE_MAIN, -1); fx |= MFX_OPENED; }
         return fx;
     }
@@ -686,8 +739,13 @@ int menu_update(menu_state *m, uint32_t held, uint32_t latched) {
         if (saved_buttons(m, press, &r)) return fx | r;
     }
     if (press & MI_TOGGLE) { m->open = 0; return fx | MFX_CLOSED; }
+    if (m->confirm && (press & ~MI_CONFIRM)) {      /* anything but Circle again: the game goes on */
+        m->confirm = 0;
+        if (press & MI_BACK) return fx;
+    }
+    if ((press & (MI_L | MI_R)) && m->page != MENU_PAGE_MAIN) { next_category(m, press & MI_L ? -1 : 1); return fx; }
     if (press & MI_BACK) {
-        if (m->page != MENU_PAGE_MAIN) { go_page(m, parent_page(m->page), page_item(m->page)); return fx; }
+        if (m->page != MENU_PAGE_MAIN) { go_page(m, parent_page(m->page), menu_page_item(m, m->page)); return fx; }
         m->open = 0;
         return fx | MFX_CLOSED;
     }
@@ -706,10 +764,16 @@ int menu_update(menu_state *m, uint32_t held, uint32_t latched) {
         if (step > 0 && row == rows - 1 && m->plugin_first + rows < plugin_count(m)) { m->plugin_first++; step = 0; }
         else if (step < 0 && row == 0 && m->plugin_first > 0) { m->plugin_first--; step = 0; }
     }
-    if (step && is_ra_row(m->sel)) {               /* the same: the list scrolls under the selection */
-        const int row = m->sel - MENU_RA_FIRST, rows = ra_rows(m);
-        if (step > 0 && row == rows - 1 && m->ra_first + rows < m->ra_n) { m->ra_first++; step = 0; }
-        else if (step < 0 && row == 0 && m->ra_first > 0) { m->ra_first--; step = 0; }
+    if (step && is_ra_row(m->sel)) {               /* the same, and round at the ends */
+        const int row = m->sel - MENU_RA_FIRST, rows = ra_rows(m), n = menu_ra_count(m, m->ra_tab);
+        if (step > 0 && row == rows - 1) { if (m->ra_first + rows < n) m->ra_first++; else { m->ra_first = 0; m->sel = MENU_RA_FIRST; } }
+        else if (step < 0 && row == 0) { if (m->ra_first > 0) m->ra_first--; else { m->ra_first = n > rows ? n - rows : 0; m->sel = MENU_RA_FIRST + rows - 1; } }
+        else m->sel += step;
+        step = 0;
+    }
+    if (is_ra_row(m->sel) && (press & (MI_LEFT | MI_RIGHT))) {
+        ra_tab_set(m, (m->ra_tab + (press & MI_LEFT ? RA_TABS - 1 : 1)) % RA_TABS);
+        return fx;
     }
     if (step)
         do m->sel = (m->sel + step + MENU_ITEMS) % MENU_ITEMS;
@@ -733,21 +797,241 @@ int menu_update(menu_state *m, uint32_t held, uint32_t latched) {
     if (press & (MI_LEFT | MI_RIGHT | MI_CONFIRM)) {
         if (m->sel == MENU_CLOSE) {
             if (press & MI_CONFIRM) { m->open = 0; fx |= MFX_CLOSED; }
-        } else if (m->sel == MENU_QUIT) {
-            if (press & MI_CONFIRM) { m->open = 0; fx |= MFX_CLOSED | MFX_QUIT; }
-        } else if (m->sel == MENU_RESTART) {
-            if (press & MI_CONFIRM) { m->open = 0; fx |= MFX_CLOSED | MFX_QUIT | MFX_RESTART; }
+        } else if (m->sel == MENU_QUIT || m->sel == MENU_RESTART) {
+            if (press & MI_CONFIRM) fx |= leave_game(m);
         } else if (m->sel == MENU_EXTRACT_MODELS) {
             if (press & MI_CONFIRM) fx |= MFX_EXTRACT;
         } else if (opens_page(m->sel) >= 0) {
             if (press & (MI_CONFIRM | MI_RIGHT)) { open_page(m, m->sel); go_page(m, opens_page(m->sel), -1); }
         } else if (is_back(m->sel)) {
-            if (press & (MI_CONFIRM | MI_LEFT)) go_page(m, parent_page(m->page), page_item(m->page));
+            if (press & (MI_CONFIRM | MI_LEFT)) go_page(m, parent_page(m->page), menu_page_item(m, m->page));
         } else {
             fx |= change(m, (press & MI_LEFT) ? -1 : (press & MI_RIGHT) ? 1 : 0);
         }
     }
     return fx;
+}
+
+/* ---- the layout (menu.h) --------------------------------------------------- */
+
+static const char *section(int item) {
+    if (item >= MENU_FRAME_RATE && item <= MENU_FPS_COUNTER) return "Frame rate";
+    if (item == MENU_RESOLUTION || item == MENU_CROP) return "Window";
+    if (item >= MENU_RENDER_SCALE && item <= MENU_AUTO_HDR) return "Picture quality";
+    if (item >= MENU_RENDERER && item <= MENU_INTERP) return "Renderer";
+    if (item == MENU_EXTRACT_MODELS || item == MENU_LOAD_MODELS) return "Models";
+    if (item >= MENU_RS_ON && item <= MENU_MOUSE_CAM) return "Camera and sticks";
+    if (item >= MENU_KEYS && item <= MENU_LOCKON) return "Buttons and keys";
+    if (item == MENU_TOUCH_COLOR || item == MENU_TOUCH_ALPHA) return "Touch controls";
+    if (item >= MENU_NET_SERVER && item <= MENU_NET_SAVED) return "Internet Multi Mode";
+    if (item >= MENU_NET_HOST_PORT && item <= MENU_PSN_MISSIONS) return "Multi Mode with friends";
+    if (item >= MENU_MASTER_VOL && item <= MENU_SFX_VOL) return "Volume";
+    if (item == MENU_ATTENUATION || item == MENU_EN_VOICES) return "Sound";
+    return NULL;
+}
+
+int menu_layout(const menu_state *m, menu_line *out) {
+    const char *was = NULL;
+    int n = 0;
+    for (int i = 0; i < MENU_ITEMS; i++) {
+        if (!shown(m, i)) continue;
+        const char *head = section(i);
+        if (head && (!was || strcmp(head, was)) && n < MENU_MAX_LINES) { out[n].item = -1; out[n++].head = head; }
+        was = head;
+        if (n < MENU_MAX_LINES) { out[n].item = i; out[n++].head = NULL; }
+    }
+    return n;
+}
+
+int menu_view(const menu_state *m) {
+    menu_line l[MENU_MAX_LINES];
+    const int n = menu_layout(m, l);
+    int v = m->view, at = 0;
+    if (n <= MENU_LINES) return 0;
+    while (at < n && l[at].item != m->sel) at++;
+    if (at < n) {
+        const int top = at && l[at - 1].item < 0 ? at - 1 : at;   /* with its heading */
+        if (v > top) v = top;
+        if (v < at - MENU_LINES + 1) v = at - MENU_LINES + 1;
+    }
+    return v < 0 ? 0 : v > n - MENU_LINES ? n - MENU_LINES : v;
+}
+
+int menu_right(const menu_state *m, menu_state *out) {
+    *out = *m;
+    if (m->page != MENU_PAGE_MAIN || opens_page(m->sel) < 0) return 0;
+    open_page(out, m->sel);
+    go_page(out, opens_page(m->sel), -1);
+    out->view = 0;
+    return 1;
+}
+
+static float main_row_h(const menu_state *m) {
+    int n = 0;
+    for (int i = 0; i < MENU_ITEMS; i++) n += !m->hidden[i] && menu_page_of(i) == MENU_PAGE_MAIN;
+    const float h = (MENU_BODY_H - 10.0f) / (float)(n ? n : 1);
+    return h > 16.0f ? 16.0f : h;
+}
+
+int menu_item_rect(const menu_state *m, int item, float *x, float *y, float *w, float *h) {
+    if (item < 0 || item >= MENU_ITEMS || m->hidden[item]) return 0;
+    if (menu_page_of(item) == MENU_PAGE_MAIN) {
+        int at = 0;
+        for (int i = 0; i < item; i++) at += !m->hidden[i] && menu_page_of(i) == MENU_PAGE_MAIN;
+        *h = main_row_h(m);
+        *x = MENU_LEFT_X + 3.0f; *w = MENU_LEFT_W - 6.0f;
+        *y = MENU_BODY_Y + 5.0f + (float)at * *h;
+        return 1;
+    }
+    if (!shown(m, item)) return 0;
+    *x = MENU_RIGHT_X + 4.0f; *w = MENU_RIGHT_W - 14.0f;
+    if (is_ra_row(item)) {
+        *h = MENU_CARD_H;
+        *y = MENU_CARDS_Y + (float)(item - MENU_RA_FIRST) * MENU_CARD_H;
+        return 1;
+    }
+    menu_line l[MENU_MAX_LINES];
+    const int n = menu_layout(m, l), v = menu_view(m);
+    for (int i = v; i < n && i < v + MENU_LINES; i++)
+        if (l[i].item == item) { *h = MENU_ROW_H; *y = MENU_ROWS_Y + (float)(i - v) * MENU_ROW_H; return 1; }
+    return 0;
+}
+
+int menu_slider(const menu_state *m, int item, float *at) {
+    float v;
+    if (item >= MENU_MASTER_VOL && item <= MENU_SFX_VOL) v = (float)m->vol[item - MENU_MASTER_VOL] / VOL_STEPS;
+    else if (item == MENU_HUD_SIZE)    v = (float)(m->hud_size - 50) / 50.0f;
+    else if (item == MENU_BUBBLES)     v = (float)(m->bubbles - 20) / 80.0f;
+    else if (item == MENU_RS_SPEED)    v = (float)m->rs_step / (MENU_RS_STEPS - 1);
+    else if (item == MENU_RS_SPEED_Y)  v = (float)m->rs_step_y / (MENU_RS_STEPS - 1);
+    else if (item == MENU_DEADZONE)    v = (float)m->deadzone / (MENU_DZ_STEPS - 1);
+    else if (item == MENU_TOUCH_ALPHA) v = (float)(m->touch_alpha - TOUCH_ALPHA_MIN) / (10 - TOUCH_ALPHA_MIN);
+    else return 0;
+    if (at) *at = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+    return 1;
+}
+
+int menu_kind(const menu_state *m, int item) {
+    if (menu_slider(m, item, NULL)) return MK_SLIDER;
+    if (is_binding(item) || is_pad_row(item)) return MK_INPUTS;
+    if (is_net_text(item)) return MK_TEXT;
+    if (opens_page(item) >= 0) return MK_PAGE;
+    if (is_plugin_row(item)) return menu_plugin_count(m) <= 0 ? MK_NONE : m->plugin_mode ? MK_PAGE : MK_SWITCH;
+    switch (item) {
+    case MENU_HIDE_HUD: case MENU_MULTIPLIERS: case MENU_TIMER: case MENU_ATTENUATION: case MENU_PSN_MISSIONS: case MENU_RS_ON:
+    case MENU_MOUSE_CAM: case MENU_PC_TYPING: case MENU_LOCKON: case MENU_TEST_TICKS: case MENU_TEST_LOGIC: case MENU_FPS_COUNTER:
+    case MENU_CROP: case MENU_FXAA: case MENU_TEX_SCALE: case MENU_AUTO_HDR: case MENU_INTERP: case MENU_LOAD_MODELS:
+        return MK_SWITCH;
+    case MENU_EN_VOICES: return m->en_voices_have ? MK_SWITCH : MK_NONE;
+    case MENU_FONT: return m->font_n > 1 ? MK_CHOICE : MK_NONE;
+    case MENU_FRAME_RATE: case MENU_FPS_FIXES: case MENU_RESOLUTION: case MENU_RENDER_SCALE: case MENU_D3D_SCALE: case MENU_RENDERER:
+    case MENU_DRAW_DIST: case MENU_VERTEX_WORK: case MENU_NET_SAVED: case MENU_SWAP_OC: case MENU_TOUCH_COLOR:
+        return MK_CHOICE;
+    default: return MK_ACTION;
+    }
+}
+
+void menu_box(const menu_state *m, int w, int h, int *x, int *y, int *bw, int *bh) {
+    (void)m;
+    *x = *y = 0;
+    *bw = w; *bh = h;
+}
+
+int menu_update(menu_state *m, uint32_t held, uint32_t latched) {
+    const int fx = update(m, held, latched);
+    m->view = menu_view(m);
+    return fx;
+}
+
+/* ---- the mouse and the touch screen ---------------------------------------- */
+
+static int in_item(const menu_state *m, int item, float x, float y) {
+    float ix, iy, iw, ih;
+    return menu_item_rect(m, item, &ix, &iy, &iw, &ih) && x >= ix && x < ix + iw && y >= iy && y < iy + ih;
+}
+
+static int item_at(const menu_state *m, float x, float y) {
+    for (int i = 0; i < MENU_ITEMS; i++) if (in_item(m, i, x, y)) return i;
+    return -1;
+}
+
+/* The picked item, clicked at x. */
+static int press_item(menu_state *m, float x) {
+    const int item = m->sel, kind = menu_kind(m, item);
+    float at;
+    if (item == MENU_CLOSE) { m->open = 0; return MFX_CLOSED; }
+    if (item == MENU_QUIT || item == MENU_RESTART) return leave_game(m);
+    if (item == MENU_EXTRACT_MODELS) return MFX_EXTRACT;
+    if (opens_page(item) >= 0) { open_page(m, item); go_page(m, opens_page(item), -1); return 0; }
+    if (is_back(item)) { go_page(m, parent_page(m->page), menu_page_item(m, m->page)); return 0; }
+    if (is_ra_row(item)) return 0;
+    if (kind == MK_INPUTS) {
+        if (is_pad_row(item)) m->pad_col = x >= MENU_COL2_X - 4.0f;
+        else m->key_col = x >= MENU_COL2_X - 4.0f;
+        return change(m, 0);
+    }
+    if (menu_slider(m, item, &at)) {
+        if (x < MENU_VALUE_X - 6.0f) return 0;
+        return change(m, x < MENU_VALUE_X + at * MENU_SLIDER_W ? -1 : 1);
+    }
+    if (kind == MK_CHOICE) {
+        if (x < MENU_VALUE_X - 6.0f) return item == MENU_NET_SAVED ? change(m, 0) : 0;   /* a server's name: use it */
+        return change(m, x < MENU_VALUE_X + MENU_VALUE_W / 2.0f ? -1 : 1);
+    }
+    return change(m, is_plugin_row(item) || kind != MK_SWITCH ? 0 : 1);
+}
+
+static int touch(menu_state *m, float x, float y) {
+    if (!m->open) return 0;
+    if (m->key_wait) { m->key_wait = 0; return 0; }
+    if (m->pad_wait) { m->pad_wait = 0; return 0; }
+    if (m->net_edit) return edit_commit(m);     /* a tap anywhere ends the edit, keeping the text */
+    m->net_confirm = 0;
+    const int asked = m->confirm;
+    m->confirm = 0;
+    if (x < MENU_LEFT_X || x >= MENU_RIGHT_X + MENU_RIGHT_W || y < 8.0f || y >= 266.0f) {   /* beside the windows */
+        if (m->page != MENU_PAGE_MAIN) { go_page(m, parent_page(m->page), menu_page_item(m, m->page)); return 0; }
+        m->open = 0;
+        return MFX_CLOSED;
+    }
+    int item = item_at(m, x, y);
+    if (item >= 0 && menu_page_of(item) == MENU_PAGE_MAIN) {     /* a category, from any page */
+        if (m->page != MENU_PAGE_MAIN) { m->page = MENU_PAGE_MAIN; m->hold = 0; }
+        m->sel = item;
+        if (item == asked) m->confirm = asked;
+        return item == MENU_FONT ? 0 : press_item(m, x);
+    }
+    if (m->page == MENU_PAGE_MAIN) {
+        if (m->sel == MENU_FONT && x >= MENU_VALUE_X && y >= MENU_ROWS_Y && y < MENU_ROWS_Y + MENU_ROW_H) return press_item(m, x);
+        menu_state r;                                            /* the page shown beside them: into it */
+        if (!menu_right(m, &r) || (item = item_at(&r, x, y)) < 0) return 0;
+        open_page(m, m->sel);
+        go_page(m, r.page, item);
+        m->view = 0;
+        return press_item(m, x);
+    }
+    if (m->page == MENU_PAGE_RA_LIST && y >= MENU_TABS_Y && y < MENU_TABS_Y + MENU_TAB_H) {
+        const int tab = (int)((x - MENU_RIGHT_X - 6.0f) / MENU_TAB_W);
+        if (x >= MENU_RIGHT_X + 6.0f && tab < RA_TABS) ra_tab_set(m, tab);
+        return 0;
+    }
+    if (item < 0) return 0;
+    m->sel = item;
+    return press_item(m, x);
+}
+
+int menu_touch(menu_state *m, int w, int h, int x, int y) {
+    const int fx = touch(m, (float)x * 480.0f / (float)w, (float)y * 272.0f / (float)h);
+    m->view = menu_view(m);
+    return fx;
+}
+
+void menu_hover(menu_state *m, int w, int h, int x, int y) {
+    if (!m->open || m->key_wait || m->pad_wait || m->net_edit || m->net_confirm || m->confirm) return;
+    const int item = item_at(m, (float)x * 480.0f / (float)w, (float)y * 272.0f / (float)h);
+    if (item < 0 || menu_page_of(item) != m->page) return;
+    m->view = menu_view(m);
+    m->sel = item;
 }
 
 uint32_t menu_filter_game(menu_state *m, uint32_t psp_buttons) {
@@ -787,11 +1071,6 @@ double fps_meter_value(const fps_meter *fm) { return fm->value; }
 #define CELL_H 9
 
 
-static void put(menu_image *img, int x, int y, uint32_t rgb) {
-    if (x >= 0 && y >= 0 && x < img->w && y < img->h) img->px[y * img->w + x] = 0xFF000000u | rgb;
-}
-
-
 static void shade(menu_image *img, int x, int y, int w, int h) {
     for (int j = y; j < y + h; j++) {
         if (j < 0 || j >= img->h) continue;
@@ -804,420 +1083,7 @@ static void shade(menu_image *img, int x, int y, int w, int h) {
     }
 }
 
-static void frame(menu_image *img, int x, int y, int w, int h, uint32_t rgb) {
-    for (int i = x; i < x + w; i++) { put(img, i, y, rgb); put(img, i, y + h - 1, rgb); }
-    for (int j = y; j < y + h; j++) { put(img, x, j, rgb); put(img, x + w - 1, j, rgb); }
-}
-
 #define WHITE  0xFFFFFFu
-#define GREY   0xA0A0A0u
-#define YELLOW 0xFFD040u
-#define ORANGE 0xFF9040u
-
-static int shown_items(const menu_state *m) {
-    int n = 0;
-    for (int i = 0; i < MENU_ITEMS; i++) n += shown(m, i);
-    return n;
-}
-#define BOX_W 288
-#define ROW_H (CELL_H + 2)
-#define ROWS_Y (8 + CELL_H + 8)
-#define VALUE_X 130
-#define KEYS_SAVED (2 * CELL_H + 6)
-#define COL2 80      /* CONTROLLER and KEYBOARD/MOUSE: the second input's column, from VALUE_X */
-
-void menu_box(const menu_state *m, int w, int h, int *x, int *y, int *bw, int *bh) {
-    *bw = BOX_W;
-    *bh = 261 + ROW_H * (shown_items(m) - 16) - (m->page == MENU_PAGE_KEYS ? KEYS_SAVED : 0);
-    *x = (w - *bw) / 2;
-    *y = (h - *bh) / 2;
-}
-
-static int is_editor(int item) {
-    return item == MENU_KEYS_RESET || is_binding(item) || item == MENU_PAD_RESET || is_pad_row(item);
-}
-
-int menu_touch(menu_state *m, int w, int h, int x, int y) {
-    if (!m->open) return 0;
-    if (m->key_wait) { m->key_wait = 0; return 0; }
-    if (m->pad_wait) { m->pad_wait = 0; return 0; }
-    if (m->net_edit) return edit_commit(m);     /* a tap anywhere ends the edit, keeping the text */
-    int x0, y0, bw, bh;
-    menu_box(m, w, h, &x0, &y0, &bw, &bh);
-    if (x < x0 || x >= x0 + bw || y < y0 || y >= y0 + bh) {
-        if (m->page != MENU_PAGE_MAIN) { go_page(m, parent_page(m->page), page_item(m->page)); return 0; }
-        m->open = 0;
-        return MFX_CLOSED;
-    }
-    const int row = (y - (y0 + ROWS_Y - 1)) / ROW_H;
-    if (y < y0 + ROWS_Y - 1 || row < 0) return 0;
-    int item = -1;
-    for (int i = 0, r = 0; i < MENU_ITEMS; i++) {
-        if (!shown(m, i)) continue;
-        if (r++ == row) { item = i; break; }
-    }
-    if (item < 0) return 0;
-    m->sel = item;
-    if (item == MENU_CLOSE) { m->open = 0; return MFX_CLOSED; }
-    if (item == MENU_QUIT) { m->open = 0; return MFX_CLOSED | MFX_QUIT; }
-    if (item == MENU_RESTART) { m->open = 0; return MFX_CLOSED | MFX_QUIT | MFX_RESTART; }
-    if (item == MENU_EXTRACT_MODELS) return MFX_EXTRACT;
-    if (opens_page(item) >= 0) { open_page(m, item); go_page(m, opens_page(item), -1); return 0; }
-    if (is_back(item)) { go_page(m, parent_page(m->page), page_item(m->page)); return 0; }
-    if (is_pad_row(item)) m->pad_col = x >= x0 + VALUE_X + COL2 - CELL_W;
-    if (is_binding(item)) m->key_col = x >= x0 + VALUE_X + COL2 - CELL_W;
-    if (is_editor(item) || is_net_text(item) || item == MENU_RA_SIGN) return change(m, 0);
-    return change(m, x < x0 + VALUE_X + 30 ? -1 : 1);
-}
-
-/* " / L3" for the close hint: SETTINGS MENU's first input that closes the open menu too (pad_menu_held). */
-static void close_button(const menu_state *m, char *out, size_t cap) {
-    out[0] = '\0';
-    for (int c = 0; c < 2; c++) {
-        const int i = m->pad.in[PADR_MENU][c];
-        uint32_t block = 0;
-        if (!i || !pad_menu_held(&m->pad, PADI_BIT(i), 1, &block)) continue;
-        snprintf(out, cap, " / %s", pad_input_name(i, m->pad_ps));
-        return;
-    }
-}
-
-/* A CONTROLLER or KEYBOARD/MOUSE row's two inputs, the picked one in brackets on the selected row. */
-static void draw_input_row(const menu_state *m, menu_image *img, int item, int x, int y, uint32_t col) {
-    const int pad = is_pad_row(item);
-    for (int c = 0; c < 2; c++, x += COL2) {
-        const int picked = item == m->sel && c == (pad ? m->pad_col : m->key_col), wait = picked && item == (pad ? m->pad_wait : m->key_wait);
-        char kn[24] = "";
-        if (!pad) key_name(m->keys.vk[item - MENU_KEY_FIRST][c], kn, sizeof kn);
-        const char *name = wait ? "PRESS..." : pad ? pad_input_name(m->pad.in[item - MENU_PAD_FIRST][c], m->pad_ps) : kn[0] ? kn : "NONE";
-        const uint32_t cc = wait ? ORANGE : picked ? YELLOW : item == m->sel ? WHITE : col;
-        menu_text(img, x, y, name, cc);
-        if (!picked) continue;
-        menu_text(img, x - CELL_W, y, "[", cc);
-        menu_text(img, x + menu_text_width(name), y, "]", cc);
-    }
-}
-
-/* The key a hint names for a row: its first, else its second. */
-static void row_key_name(const menu_state *m, int row, char *out, size_t cap) {
-    const unsigned *k = m->keys.vk[row];
-    key_name(k[0] ? k[0] : k[1], out, cap);
-    if (!out[0]) snprintf(out, cap, "NONE");
-}
-
-void menu_draw(const menu_state *m, menu_image *img, int game_fps, const char *hotkey) {
-    if (!m->open) return;
-    char line[96];
-    int x0, y0, bw, bh;
-    menu_box(m, img->w, img->h, &x0, &y0, &bw, &bh);
-    shade(img, x0, y0, bw, bh);
-    frame(img, x0, y0, bw, bh, GREY);
-
-    int y = y0 + 8;
-    char plugins_title[64];
-    const char *ptitle = m->plugin_mode ? "SETTINGS > PLUGIN SETTINGS" : "SETTINGS > PLUGINS";
-    const int pcount = plugin_count(m);
-    if (pcount > plugin_rows(m))
-        snprintf(plugins_title, sizeof plugins_title, "%s (%d-%d OF %d)", ptitle, m->plugin_first + 1,
-                 m->plugin_first + plugin_rows(m), pcount);
-    else snprintf(plugins_title, sizeof plugins_title, "%s", ptitle);
-    char ra_title[64] = "RETROACHIEVEMENTS > ACHIEVEMENTS";
-    if (m->ra_n > MENU_RA_ROWS)
-        snprintf(ra_title, sizeof ra_title, "ACHIEVEMENTS (%d-%d OF %d)", m->ra_first + 1, m->ra_first + ra_rows(m), m->ra_n);
-    menu_text(img, x0 + 10, y, m->page == MENU_PAGE_AUDIO ? "SETTINGS > AUDIO"
-                             : m->page == MENU_PAGE_HUD ? "SETTINGS > HUD"
-                             : m->page == MENU_PAGE_NETWORK ? "SETTINGS > NETWORK"
-                             : m->page == MENU_PAGE_RA ? "SETTINGS > RETROACHIEVEMENTS"
-                             : m->page == MENU_PAGE_RA_LIST ? ra_title
-                             : m->page == MENU_PAGE_CONTROLS ? "SETTINGS > CONTROLS"
-                             : m->page == MENU_PAGE_KEYS ? "SETTINGS > CONTROLS > KEYBOARD/MOUSE"
-                             : m->page == MENU_PAGE_PAD ? "SETTINGS > CONTROLS > CONTROLLER"
-                             : m->page == MENU_PAGE_TESTS ? "SETTINGS > TESTS (60 / 120 FPS)"
-                             : m->page == MENU_PAGE_GRAPHICS ? "SETTINGS > GRAPHICS"
-                             : m->page == MENU_PAGE_PLUGINS ? plugins_title : "SETTINGS", WHITE);
-    y += CELL_H + 8;
-
-    static const char *const NAMES[MENU_ITEMS] = {
-        [MENU_GRAPHICS] = "GRAPHICS", [MENU_HUD] = "HUD", [MENU_HUD_BACK] = "BACK", [MENU_AUDIO] = "AUDIO", [MENU_AUDIO_BACK] = "BACK", [MENU_MASTER_VOL] = "MASTER VOLUME",
-        [MENU_MUSIC_VOL] = "MUSIC VOLUME", [MENU_VOICE_VOL] = "VOICES VOLUME", [MENU_MOVIE_VOL] = "MOVIES VOLUME", [MENU_SFX_VOL] = "SFX VOLUME", [MENU_ATTENUATION] = "ATTENUATION",
-        [MENU_NETWORK] = "NETWORK", [MENU_NET_SERVER] = "INTERNET SERVER", [MENU_NET_SAVED] = "SAVED SERVERS",
-        [MENU_NET_ACCOUNT] = "ACCOUNT", [MENU_NET_PASSWORD] = "PASSWORD",
-        [MENU_NET_HOST_PORT] = "HOST PORT", [MENU_NET_JOIN] = "JOIN ADDRESS",
-        [MENU_NETWORK_BACK] = "BACK",
-        [MENU_RA] = "RETROACHIEVEMENTS", [MENU_RA_USER] = "USER NAME", [MENU_RA_PASSWORD] = "PASSWORD", [MENU_RA_SIGN] = "SIGN IN",
-        [MENU_RA_LIST] = "ACHIEVEMENTS", [MENU_RA_BACK] = "BACK", [MENU_RA_LIST_BACK] = "BACK",
-        [MENU_EN_VOICES] = "ENGLISH VOICES",
-        [MENU_FONT] = "FONT", [MENU_CONTROLS] = "CONTROLS", [MENU_TESTS] = "TESTS", [MENU_EXTRACT_MODELS] = "EXTRACT MODELS", [MENU_LOAD_MODELS] = "LOAD MODELS", [MENU_PLUGINS] = "PLUGINS", [MENU_PLUGIN_SETTINGS] = "PLUGIN SETTINGS", [MENU_RESTART] = "RESTART GAME", [MENU_QUIT] = "QUIT GAME", [MENU_CLOSE] = "CLOSE",
-        [MENU_PSN_MISSIONS] = "AD HOC PSN MISSIONS", [MENU_PLUGINS_BACK] = "BACK",
-        [MENU_RS_ON] = "RIGHT STICK", [MENU_RS_SPEED] = "SENSITIVITY X", [MENU_RS_SPEED_Y] = "SENSITIVITY Y", [MENU_DEADZONE] = "STICK DEADZONE",
-        [MENU_MOUSE_CAM] = "MOUSE CAMERA", [MENU_KEYS] = "KEYBOARD/MOUSE", [MENU_SWAP_OC] = "CIRCLE/CROSS", [MENU_PC_TYPING] = "KEYBOARD TYPING", [MENU_LOCKON] = "ENHANCED LOCK ON",
-        [MENU_PAD] = "CONTROLLER",
-        [MENU_TOUCH_COLOR] = "TOUCH COLOR", [MENU_TOUCH_ALPHA] = "TOUCH OPACITY", [MENU_CONTROLS_BACK] = "BACK",
-        [MENU_TEST_TICKS] = "TICK PACING", [MENU_TEST_LOGIC] = "30 HZ LOGIC", [MENU_TESTS_BACK] = "BACK",
-        [MENU_FRAME_RATE] = "FRAME RATE", [MENU_FPS_FIXES] = "FPS FIXES", [MENU_FPS_COUNTER] = "FPS COUNTER", [MENU_RESOLUTION] = "RESOLUTION",
-        [MENU_RENDER_SCALE] = "RENDER SCALE", [MENU_D3D_SCALE] = "D3D11 SCALE", [MENU_FXAA] = "FXAA", [MENU_CROP] = "CROP TO 16:9", [MENU_TEX_SCALE] = "TEXTURE SCALING", [MENU_AUTO_HDR] = "AUTO HDR", [MENU_RENDERER] = "RENDERER", [MENU_DRAW_DIST] = "DRAW DISTANCE", [MENU_VERTEX_WORK] = "VERTEX WORK", [MENU_INTERP] = "INTERPOLATION", [MENU_BUBBLES] = "SPEECH BUBBLES", [MENU_HUD_SIZE] = "HUD SIZE", [MENU_HIDE_HUD] = "HIDE HUD", [MENU_MULTIPLIERS] = "MULTIPLIER TEXT", [MENU_TIMER] = "TIMER",
-        [MENU_GRAPHICS_BACK] = "BACK",
-        [MENU_KEY_FIRST + KB_UP] = "UP", [MENU_KEY_FIRST + KB_DOWN] = "DOWN", [MENU_KEY_FIRST + KB_LEFT] = "LEFT",
-        [MENU_KEY_FIRST + KB_RIGHT] = "RIGHT", [MENU_KEY_FIRST + KB_TRIANGLE] = "TRIANGLE",
-        [MENU_KEY_FIRST + KB_CIRCLE] = "CIRCLE", [MENU_KEY_FIRST + KB_CROSS] = "CROSS",
-        [MENU_KEY_FIRST + KB_SQUARE] = "SQUARE", [MENU_KEY_FIRST + KB_L] = "L", [MENU_KEY_FIRST + KB_R] = "R",
-        [MENU_KEY_FIRST + KB_START] = "START", [MENU_KEY_FIRST + KB_SELECT] = "SELECT",
-        [MENU_KEY_FIRST + KB_STICK_UP] = "STICK UP", [MENU_KEY_FIRST + KB_STICK_DOWN] = "STICK DOWN",
-        [MENU_KEY_FIRST + KB_STICK_LEFT] = "STICK LEFT", [MENU_KEY_FIRST + KB_STICK_RIGHT] = "STICK RIGHT",
-        [MENU_KEY_FIRST + KB_FIRST_PERSON] = "FIRST PERSON",
-        [MENU_KEYS_RESET] = "DEFAULT KEYS", [MENU_KEYS_BACK] = "BACK",
-        [MENU_PAD_FIRST + PADR_UP] = "UP", [MENU_PAD_FIRST + PADR_DOWN] = "DOWN", [MENU_PAD_FIRST + PADR_LEFT] = "LEFT",
-        [MENU_PAD_FIRST + PADR_RIGHT] = "RIGHT", [MENU_PAD_FIRST + PADR_TRIANGLE] = "TRIANGLE",
-        [MENU_PAD_FIRST + PADR_CIRCLE] = "CIRCLE", [MENU_PAD_FIRST + PADR_CROSS] = "CROSS",
-        [MENU_PAD_FIRST + PADR_SQUARE] = "SQUARE", [MENU_PAD_FIRST + PADR_L] = "L", [MENU_PAD_FIRST + PADR_R] = "R",
-        [MENU_PAD_FIRST + PADR_START] = "START", [MENU_PAD_FIRST + PADR_SELECT] = "SELECT",
-        [MENU_PAD_FIRST + PADR_FIRST_PERSON] = "FIRST PERSON", [MENU_PAD_FIRST + PADR_MENU] = "SETTINGS MENU",
-        [MENU_PAD_RESET] = "DEFAULT BUTTONS", [MENU_PAD_BACK] = "BACK" };
-    char closes[24];
-    close_button(m, closes, sizeof closes);
-    char vol[VOL_N][16], att[24];
-    for (int k = 0; k < VOL_N; k++) snprintf(vol[k], sizeof vol[k], "< %d%% >", m->vol[k] * 10);
-    snprintf(att, sizeof att, "%s", m->att == ATT_OFF ? "< OFF >" : "< ON >");
-    char ren[32];
-    snprintf(ren, sizeof ren, "< %s >%s", m->renderer == REN_GL ? "OPENGL" : "D3D11", m->renderer != m->renderer_now ? " RESTART" : "");
-    char res[24];
-    snprintf(res, sizeof res, "< %s >", menu_res_name(m->res));
-
-    char rsc[32];
-    snprintf(rsc, sizeof rsc, "< %s >%s", menu_render_scale_name(m->render_scale),
-             m->render_scale != m->render_scale_now ? " RESTART" : "");
-    char dsc[32];
-    snprintf(dsc, sizeof dsc, "< %dX >%s", m->d3d_scale, m->d3d_scale != m->d3d_scale_now ? " RESTART" : "");
-    char hdr[32];
-    snprintf(hdr, sizeof hdr, "< %s >%s", m->auto_hdr ? "ON" : "OFF", m->auto_hdr != m->auto_hdr_now ? " RESTART" : "");
-    char tsc[32];
-    snprintf(tsc, sizeof tsc, "< %s >%s", m->tex_scale ? "ON" : "OFF", m->tex_scale != m->tex_scale_now ? " RESTART" : "");
-    char bub[16], hud[16];
-    snprintf(bub, sizeof bub, "< %d%% >", m->bubbles);
-    snprintf(hud, sizeof hud, "< %d%% >", m->hud_size);
-    char rs[24], rsy[24];
-    snprintf(rs, sizeof rs, "< %.2fX >", (double)menu_rs_speed(m));
-    snprintf(rsy, sizeof rsy, "< %.2fX >", (double)menu_rs_speed_y(m));
-    char font[32];
-    if (m->font_n > 1) snprintf(font, sizeof font, "< %.18s >", m->font_name);
-    else snprintf(font, sizeof font, "%.24s", m->font_name[0] ? m->font_name : "NONE");
-    char tcol[24], talpha[24];
-    snprintf(tcol, sizeof tcol, "< %s >", menu_touch_color_name(m->touch_color));
-    snprintf(talpha, sizeof talpha, "< %d%% >", m->touch_alpha * 10);
-    /* NETWORK: an address too long for the value column shows its end */
-    enum { NET_COLS = (BOX_W - VALUE_X - 8) / CELL_W };
-    char nsrv[NET_COLS + 1], njoin[NET_COLS + 1], nport[16], nsaved[NET_COLS + 1], nedit[NET_COLS + 1], nacct[NET_COLS + 1], npw[NET_COLS + 1];
-    int edit_from = 0;
-    {
-        const char *src[3] = { m->net_server, m->net_join, NULL };
-        char *dst[3] = { nsrv, njoin, NULL };
-        for (int k = 0; src[k]; k++) {
-            const int n = (int)strlen(src[k]);
-            if (n <= NET_COLS) snprintf(dst[k], NET_COLS + 1, "%s", src[k]);
-            else snprintf(dst[k], NET_COLS + 1, "..%s", src[k] + n - (NET_COLS - 2));
-        }
-        if (!m->net_join[0]) snprintf(njoin, sizeof njoin, "(ASKED)");
-        if (!strcmp(m->net_server, "auto")) snprintf(nsrv, sizeof nsrv, NET_AUTO_LABEL);
-        snprintf(nport, sizeof nport, "%s", m->net_port);
-        const int np = net_pick_n(m), k = m->net_saved_sel < np ? m->net_saved_sel : 0;
-        if (m->net_confirm) snprintf(nsaved, sizeof nsaved, "SELECT AGAIN: DELETE");
-        else {
-            const char *sv = net_pick_virtual(m, k) ? NET_AUTO_LABEL
-                           : m->net_saved_name[k][0] ? m->net_saved_name[k]
-                           : !strcmp(m->net_saved[k], "auto") ? NET_AUTO_LABEL : m->net_saved[k];
-            const int n = (int)strlen(sv);
-            if (n <= NET_COLS - 4) snprintf(nsaved, sizeof nsaved, "< %s >", sv);
-            else snprintf(nsaved, sizeof nsaved, "< ..%s >", sv + n - (NET_COLS - 6));
-        }
-        const int n = (int)strlen(m->net_buf);
-        if (m->net_caret >= NET_COLS) edit_from = m->net_caret - (NET_COLS - 1);
-        snprintf(nedit, sizeof nedit, "%.*s", NET_COLS, m->net_buf + (edit_from < n ? edit_from : n));
-        if (is_password(m->net_edit) && !m->net_show_pw)   /* masked while typing too, unless shown */
-            for (char *c = nedit; *c; c++) *c = '*';
-        snprintf(nacct, sizeof nacct, "%s", m->net_account[0] ? m->net_account : "(NONE: A GUEST)");
-        const int pn = (int)strlen(m->net_password);
-        if (!pn) snprintf(npw, sizeof npw, "(NONE)");
-        else { memset(npw, '*', (size_t)(pn < NET_COLS ? pn : NET_COLS)); npw[pn < NET_COLS ? pn : NET_COLS] = '\0'; }
-    }
-    char ruser[NET_COLS + 1], rpw[NET_COLS + 1];
-    snprintf(ruser, sizeof ruser, "%.*s", NET_COLS, m->ra_user[0] ? m->ra_user : "(NONE)");
-    snprintf(rpw, sizeof rpw, "%.*s", (int)strlen(m->ra_password), "************************");
-    if (!m->ra_password[0]) snprintf(rpw, sizeof rpw, "(NONE)");
-    char dz[16];
-    if (m->deadzone) snprintf(dz, sizeof dz, "< %d%% >", menu_deadzone_pct(m));
-    else snprintf(dz, sizeof dz, "< DEFAULT >");
-    for (int i = 0; i < MENU_ITEMS; i++) {
-        if (!shown(m, i)) continue;
-        const uint32_t col = (m->key_wait && i == m->key_wait) || (m->pad_wait && i == m->pad_wait) ? ORANGE : i == m->sel ? YELLOW : WHITE;
-        if (i == m->sel) menu_text(img, x0 + 10, y, ">", col);
-        if (is_ra_row(i)) {                               /* an achievement: the whole width, its points at the right */
-            menu_ra_row a;
-            if (m->ra_n > 0 && m->ra_row && m->ra_row(m->ra_first + i - MENU_RA_FIRST, &a)) {
-                snprintf(line, sizeof line, "%s %.34s", a.unlocked ? "[X]" : "[ ]", a.title);
-                menu_text(img, x0 + 22, y, line, i == m->sel ? col : a.unlocked ? 0x80FF80u : WHITE);
-                snprintf(line, sizeof line, "%u", a.points);
-                menu_text(img, x0 + bw - 10 - menu_text_width(line), y, line, col);
-            } else menu_text(img, x0 + 22, y, m->ra_in ? "NO ACHIEVEMENTS TO SHOW" : "SIGN IN TO SEE THEM", col);
-            y += ROW_H;
-            continue;
-        }
-        char pname[24];
-        const int pk = is_plugin_row(i) ? plugin_at(m, m->plugin_first + i - MENU_PLUGIN_FIRST) : -1;
-        if (is_plugin_row(i)) snprintf(pname, sizeof pname, "%.18s", !pcount ? (m->plugin_mode ? "NO PLUGIN SETTINGS" : "NO PLUGINS") : pk >= 0 && m->plugin_label ? m->plugin_label(pk) : "?");
-        menu_text(img, x0 + 22, y, is_plugin_row(i) ? pname : i == MENU_RA_SIGN && m->ra_in ? "SIGN OUT" : NAMES[i], col);
-        const char *v = i == MENU_FRAME_RATE ? (m->fps == 120 ? (m->interp ? "< 120 FPS >" : "< 120 FPS EXPERIMENTAL >")
-                                                : m->fps == 60 ? "< 60 FPS >" : "< 30 FPS >")
-                      : i == MENU_INTERP ? (m->interp ? "< ON >" : "< OFF >")
-                      : i == MENU_BUBBLES ? bub
-                      : i == MENU_HUD_SIZE ? hud
-                      : i == MENU_HIDE_HUD ? (m->hide_hud ? "< ON >" : "< OFF >")
-                      : i == MENU_MULTIPLIERS ? (m->multipliers ? "< ON >" : "< OFF >")
-                      : i == MENU_TIMER ? (m->timer ? "< ON >" : "< OFF >")
-                      : i == MENU_FPS_FIXES ? (m->fps_fixes == 1 ? "< ON >" : m->fps_fixes == 3 ? "< TIMING ONLY >" : m->fps_fixes == 4 ? "< NO ARRIVAL >" : m->fps_fixes == 5 ? "< NO SITES >" : m->fps_fixes == 6 ? "< NO PERIOD >" : "< OFF >")
-                      : i == MENU_FPS_COUNTER ? (m->show_fps ? "< ON >" : "< OFF >")
-                      : i == MENU_DRAW_DIST ? (m->draw_dist ? "< FAR >" : "< NORMAL >")
-                      : i == MENU_VERTEX_WORK ? (m->gpu_vertex ? "< GPU >" : "< CPU >")
-                      : i == MENU_EXTRACT_MODELS ? m->model_note
-                      : i == MENU_LOAD_MODELS ? (m->load_models ? "< ON >" : "< OFF >")
-                      : m->net_edit && i == m->net_edit ? nedit
-                      : i == MENU_NET_SERVER ? nsrv : i == MENU_NET_JOIN ? njoin : i == MENU_NET_HOST_PORT ? nport
-                      : i == MENU_NET_SAVED ? nsaved : i == MENU_NET_ACCOUNT ? nacct : i == MENU_NET_PASSWORD ? npw
-                      : i == MENU_RA_USER ? ruser : i == MENU_RA_PASSWORD ? rpw : i == MENU_RA_SIGN ? m->ra_who : i == MENU_RA_LIST ? m->ra_state
-                      : i == MENU_GRAPHICS || i == MENU_HUD || i == MENU_AUDIO || i == MENU_NETWORK || i == MENU_RA || i == MENU_PLUGINS || i == MENU_PLUGIN_SETTINGS ? ">"
-                      : is_plugin_row(i) ? (pk >= 0 && pk < m->plugin_n ? (m->plugin_mode ? ">" : m->plugin_enabled && m->plugin_enabled(pk) ? "< ON >" : "< OFF >") : "")
-                      : i == MENU_TEST_TICKS ? (m->test_ticks ? "< ON >" : "< OFF >")
-                      : i == MENU_TEST_LOGIC ? (m->test_logic ? "< ON >" : "< OFF >")
-                      : i == MENU_RS_ON ? (m->rs_on ? "< ON >" : "< OFF >") : i == MENU_CONTROLS || i == MENU_TESTS || i == MENU_KEYS || i == MENU_PAD ? ">"
-                      : i == MENU_RS_SPEED ? rs : i == MENU_RS_SPEED_Y ? rsy
-                      : i == MENU_RESOLUTION ? res : i == MENU_RENDERER ? ren : i == MENU_RENDER_SCALE ? rsc : i == MENU_D3D_SCALE ? dsc : i == MENU_FXAA ? (m->fxaa ? "< ON >" : "< OFF >")
-                      : i == MENU_CROP ? (m->crop ? "< ON >" : "< OFF >") : i == MENU_TEX_SCALE ? tsc : i == MENU_AUTO_HDR ? hdr
-                      : i >= MENU_MASTER_VOL && i <= MENU_SFX_VOL ? vol[i - MENU_MASTER_VOL]
-                      : i == MENU_ATTENUATION ? att : i == MENU_FONT ? font
-                      : i == MENU_EN_VOICES ? (!m->en_voices_have ? "NOT INSTALLED" : m->en_voices ? "< ON >" : "< OFF >")
-                      : i == MENU_SWAP_OC ? (m->swap_oc ? "< SWAPPED >" : "< NORMAL >")
-                      : i == MENU_DEADZONE ? dz : i == MENU_MOUSE_CAM ? (m->mouse_cam ? "< ON >" : "< OFF >")
-                      : i == MENU_PC_TYPING ? (m->pc_typing ? "< ON >" : "< OFF >")
-                      : i == MENU_LOCKON ? (m->lockon ? "< ON >" : "< OFF >")
-
-                      : i == MENU_PSN_MISSIONS ? (m->psn_missions ? "< ON >" : "< OFF >")
-                      : i == MENU_TOUCH_COLOR ? tcol : i == MENU_TOUCH_ALPHA ? talpha : "";
-        if (is_pad_row(i) || is_binding(i)) draw_input_row(m, img, i, x0 + VALUE_X, y, col);
-        else {                                             /* a long name (AD HOC PSN MISSIONS) pushes its value right */
-            const int after = is_plugin_row(i) ? 0 : 22 + menu_text_width(NAMES[i]) + CELL_W;
-            menu_text(img, x0 + (after > VALUE_X ? after : VALUE_X), y, v, m->net_edit && i == m->net_edit ? ORANGE : col);
-        }
-        if (m->net_edit && i == m->net_edit)
-            menu_text(img, x0 + VALUE_X + (m->net_caret - edit_from) * CELL_W, y + 2, "_", YELLOW);
-        y += ROW_H;
-    }
-    y += 4;
-    if (m->page == MENU_PAGE_KEYS) {
-        menu_text(img, x0 + 10, y, m->key_wait ? "PRESS A KEY OR MOUSE BUTTON   ESC: CANCEL"
-                                               : "LEFT/RIGHT: 1ST OR 2ND   TRIANGLE: CLEAR", m->key_wait ? ORANGE : GREY);
-        y += CELL_H + 2;
-        snprintf(line, sizeof line, "%s%s: CLOSE   ACCEPT: CHANGE", hotkey ? hotkey : "F1", closes);
-        menu_text(img, x0 + 10, y, m->key_msg ? "UP, DOWN AND CIRCLE NEED AT LEAST ONE KEY" : line, m->key_msg ? ORANGE : GREY);
-        return;
-    }
-    if (m->page == MENU_PAGE_PAD) {
-        if (m->pad_wait) snprintf(line, sizeof line, "PRESS A CONTROLLER BUTTON   ESC: CANCEL");
-        else snprintf(line, sizeof line, "LEFT/RIGHT: 1ST OR 2ND   %s: CLEAR", pad_input_name(PADI_TRIANGLE, m->pad_ps));
-        menu_text(img, x0 + 10, y, line, m->pad_wait ? ORANGE : GREY);
-        y += CELL_H + 2;
-        menu_text(img, x0 + 10, y, m->pad_wait ? "AFTER 5 SECONDS NOTHING CHANGES"
-                                 : m->pad_msg ? "SETTINGS MENU NEEDS AT LEAST ONE BUTTON"
-                                 : m->sel == MENU_PAD_FIRST + PADR_FIRST_PERSON ? "AS LOCK-ON + D-PAD, WHERE THE GAME ALLOWS"
-                                 : m->sel == MENU_PAD_FIRST + PADR_MENU ? "OPENS AND CLOSES THIS MENU"
-                                 : "THIS MENU KEEPS THE CONTROLLER'S OWN BUTTONS", m->pad_wait || m->pad_msg ? ORANGE : GREY);
-        y += CELL_H + 4;
-    } else
-    if (m->page == MENU_PAGE_NETWORK && !m->net_edit && m->sel == MENU_NET_SAVED &&
-        net_pick_virtual(m, m->net_saved_sel < net_pick_n(m) ? m->net_saved_sel : 0)) {
-        menu_text(img, x0 + 10, y, "CIRCLE: USE  THE GAME LOOKS FOR A SERVER", GREY);
-        y += CELL_H + 2;
-        menu_text(img, x0 + 10, y, "ON THIS NETWORK (A LAN PARTY SERVER)", GREY);
-        y += CELL_H + 4;
-    } else if (m->page == MENU_PAGE_NETWORK && !m->net_edit && m->sel == MENU_NET_SAVED) {
-        menu_text(img, x0 + 10, y, "CIRCLE: USE  TRIANGLE: TO JOIN  SQUARE: NAME", GREY);
-        y += CELL_H + 2;
-        const int ns = net_saved_n(m), k = m->net_saved_sel < ns ? m->net_saved_sel : 0;
-        const char *sv = ns && m->net_saved_name[k][0] ? m->net_saved[k] : "";
-        const int n = (int)strlen(sv), room = 44 - 16;
-        snprintf(line, sizeof line, "SELECT: DELETE  %s%s", n > room ? ".." : "", n > room ? sv + n - (room - 2) : sv);
-        menu_text(img, x0 + 10, y, line, m->net_confirm ? ORANGE : GREY);
-        y += CELL_H + 4;
-    } else if (m->page == MENU_PAGE_NETWORK) {
-        const int acct = m->sel == MENU_NET_ACCOUNT || m->sel == MENU_NET_PASSWORD;
-        menu_text(img, x0 + 10, y, m->net_edit == MENU_NET_PASSWORD ? "UP/DOWN: CHANGE  SQUARE/TAB: SHOW"
-                                 : m->net_edit ? "UP/DOWN: CHANGE  L/R: MOVE  TRIANGLE: DELETE"
-                                 : acct ? "YOUR ACCOUNT ON THE INTERNET SERVER ABOVE"
-                                        : "CHANGES COUNT THE NEXT TIME YOU ENTER", m->net_edit ? ORANGE : GREY);
-        y += CELL_H + 2;
-        menu_text(img, x0 + 10, y, m->net_edit ? "OR TYPE.  ENTER: OK  ESC: CANCEL"
-                                 : acct ? "EMPTY: A GUEST (IF THE SERVER LETS GUESTS IN)"
-                                        : "INTERNET-MULTI MODE OR MULTI MODE", m->net_edit ? ORANGE : GREY);
-        y += CELL_H + 4;
-    } else if (m->page == MENU_PAGE_RA) {
-        menu_text(img, x0 + 10, y, !m->net_edit ? "POWERED BY RETROACHIEVEMENTS"
-                                 : is_password(m->net_edit) ? "UP/DOWN: CHANGE  SQUARE/TAB: SHOW"
-                                                            : "UP/DOWN: CHANGE  L/R: MOVE  TRIANGLE: DELETE", m->net_edit ? ORANGE : GREY);
-        y += CELL_H + 2;
-        menu_text(img, x0 + 10, y, m->net_edit ? "OR TYPE.  ENTER: OK  ESC: CANCEL" : "(RETROACHIEVEMENTS.ORG)  CASUAL MODE", m->net_edit ? ORANGE : GREY);
-        y += CELL_H + 4;
-    } else if (m->page == MENU_PAGE_RA_LIST) {            /* the picked one's description, on two lines */
-        menu_ra_row a;
-        const int cols = (BOX_W - 20) / CELL_W;
-        char d[256] = "";
-        if (is_ra_row(m->sel) && m->ra_n > 0 && m->ra_row && m->ra_row(m->ra_first + m->sel - MENU_RA_FIRST, &a))
-            snprintf(d, sizeof d, "%.24s%s%.200s", a.progress, a.progress[0] ? "  " : "", a.desc);
-        int n = (int)strlen(d);
-        if (n > cols) { n = cols; while (n > cols / 2 && d[n] != ' ') n--; }
-        snprintf(line, sizeof line, "%.*s", n, d);
-        menu_text(img, x0 + 10, y, line, GREY);
-        y += CELL_H + 2;
-        const char *rest = d + n + (d[n] == ' ');
-        snprintf(line, sizeof line, (int)strlen(rest) > cols ? "%.*s.." : "%.*s", (int)strlen(rest) > cols ? cols - 2 : cols, rest);
-        menu_text(img, x0 + 10, y, line, GREY);
-        y += CELL_H + 4;
-    } else if (m->page == MENU_PAGE_HUD && m->sel == MENU_HIDE_HUD) {
-        menu_text(img, x0 + 10, y, "FOR A CLEAN PICTURE. SHOWN AT EVERY START", GREY);
-        y += CELL_H + 2;
-        if (!hotkey || strcmp(hotkey, "F4")) menu_text(img, x0 + 10, y, "F4 ON THE KEYBOARD SWITCHES IT TOO", GREY);
-        y += CELL_H + 4;
-    } else if (m->page == MENU_PAGE_CONTROLS && m->sel == MENU_SWAP_OC) {
-        menu_text(img, x0 + 10, y, "SWAPS THE CONTROLLER'S CIRCLE AND CROSS", GREY);
-        y += CELL_H + 2;
-        menu_text(img, x0 + 10, y, "KEYBOARD KEYS STAY AS BOUND", GREY);
-        y += CELL_H + 4;
-    } else if (m->page == MENU_PAGE_CONTROLS && m->sel == MENU_LOCKON) {
-        menu_text(img, x0 + 10, y, "RELEASE WHILE LOCKED: THE LOCK STAYS", GREY);
-        y += CELL_H + 2;
-        menu_text(img, x0 + 10, y, "NEEDS THE GAME LOCK-ON OPTION ON HOLD", ORANGE);
-        y += CELL_H + 4;
-    } else {
-    if (game_fps > 0) snprintf(line, sizeof line, "GAME TIMING NOW: %d FPS", game_fps);
-    else              snprintf(line, sizeof line, "GAME TIMING NOW: NOT SET YET");
-    menu_text(img, x0 + 10, y, line, GREY);
-    y += CELL_H + 2;
-    if (m->fps == 120 || (m->fps == 60 && m->interp)) {
-        if (m->interp) snprintf(line, sizeof line, "%d FPS: THE GAME AT %d, BLENDED FRAMES BETWEEN", m->fps, m->fps / 2);
-        else           snprintf(line, sizeof line, "%d FPS EXPERIMENTAL: THE GAME RUNS AT %d", m->fps, m->fps);
-        menu_text(img, x0 + 10, y, line, ORANGE);
-    }
-    y += CELL_H + 4;
-    }
-    char ck[24], xk[24];
-    row_key_name(m, KB_CIRCLE, ck, sizeof ck);
-    row_key_name(m, KB_CROSS, xk, sizeof xk);
-    /* the controller's button follows CIRCLE/CROSS; the keyboard key stays as bound */
-    const int names = m->page != MENU_PAGE_PAD || m->pad_ps;   /* CONTROLLER names the controller's own buttons */
-    snprintf(line, sizeof line, "%s/%.8s: ACCEPT  %s/%.8s: BACK", pad_input_name(m->swap_oc ? PADI_CROSS : PADI_CIRCLE, names), ck,
-             pad_input_name(m->swap_oc ? PADI_CIRCLE : PADI_CROSS, names), xk);
-    menu_text(img, x0 + 10, y, line, GREY);
-    y += CELL_H + 2;
-    snprintf(line, sizeof line, "%s%s: CLOSE   D-PAD / ARROWS: MOVE", hotkey ? hotkey : "F1", closes);
-    menu_text(img, x0 + 10, y, line, GREY);
-}
 
 void fps_draw(const fps_meter *fm, menu_image *img) { fps_draw_both(fm, NULL, img); }
 

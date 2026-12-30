@@ -27,7 +27,9 @@ void ach_from_menu(menu_state *m);
 void ach_list_refresh(void);
 
 /* Progress and challenge lines, bottom left. */
-void ach_draw(menu_image *im);
+void ach_draw(menu_image *im, int hud);
+/* Whether ach_draw has anything to draw: 2 while it moves. */
+int  ach_drawing(int hud);
 
 /* For the tests. */
 uint32_t ach_read(uint32_t address, uint8_t *buffer, uint32_t n, void *ud);   /* RetroAchievements' address: from the start of the PSP's RAM */

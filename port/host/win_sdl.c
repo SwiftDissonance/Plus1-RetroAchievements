@@ -10,6 +10,7 @@
 #ifndef _WIN32
 
 #include "win_sdl.h"
+#include "menu.h"
 #include "gl_ge.h"
 #include "gl_load.h"
 #include "sdl_dyn.h"
@@ -53,6 +54,14 @@ typedef union { uint32_t type; uint8_t pad[128]; } SDL_Event;   /* SDL_Event is 
 #define SDL_EVENT_WINDOW_MAXIMIZED     0x20A
 #define SDL_EVENT_WINDOW_RESTORED      0x20B
 #define SDL_EVENT_WINDOW_OCCLUDED      0x216
+#define SDL_EVENT_MOUSE_MOTION         0x400
+#define SDL_EVENT_MOUSE_BUTTON_DOWN    0x401
+#define SDL_EVENT_MOUSE_WHEEL          0x403
+/* SDL_MouseMotionEvent and SDL_MouseButtonEvent: x (offset 28) and y (32), floats in window units; the
+ * button (24: 1 left, 3 right). SDL_MouseWheelEvent: y (28), up is positive. */
+#define MOUSE_OFF_BUTTON 24
+#define MOUSE_OFF_X      28
+#define MOUSE_OFF_Y      32
 #define TEXT_OFF_TEXT   24
 /* SDL_KeyboardEvent (SDL_events.h): type, reserved, timestamp (8), windowID, which, scancode,
  * key (offset 28), mod (32), raw (34), down (36), repeat (37) */
@@ -78,6 +87,7 @@ static struct {
     bool          (*SetWindowFullscreen)(SDL_Window *, bool);
     bool          (*SetWindowTitle)(SDL_Window *, const char *);
     bool          (*GetWindowSizeInPixels)(SDL_Window *, int *, int *);
+    bool          (*GetWindowSize)(SDL_Window *, int *, int *);
     bool          (*PollEvent)(SDL_Event *);
     bool          (*StartTextInput)(SDL_Window *);
     bool          (*SetHint)(const char *, const char *);
@@ -111,7 +121,7 @@ static int load(void) {
     GET(GL_SwapWindow, "SDL_GL_SwapWindow");   GET(ShowWindow, "SDL_ShowWindow");
     GET(SetWindowSize, "SDL_SetWindowSize");   GET(SetWindowPosition, "SDL_SetWindowPosition");
     GET(SetWindowFullscreen, "SDL_SetWindowFullscreen"); GET(SetWindowTitle, "SDL_SetWindowTitle");
-    GET(GetWindowSizeInPixels, "SDL_GetWindowSizeInPixels"); GET(PollEvent, "SDL_PollEvent");
+    GET(GetWindowSizeInPixels, "SDL_GetWindowSizeInPixels"); GET(GetWindowSize, "SDL_GetWindowSize"); GET(PollEvent, "SDL_PollEvent");
     GET(StartTextInput, "SDL_StartTextInput"); GET(SetHint, "SDL_SetHint");
     GET(MinimizeWindow, "SDL_MinimizeWindow"); GET(RestoreWindow, "SDL_RestoreWindow"); GET(SyncWindow, "SDL_SyncWindow");
     GET(GetWindowFlags, "SDL_GetWindowFlags"); GET(PushEvent, "SDL_PushEvent"); GET(GetWindowID, "SDL_GetWindowID");
@@ -329,6 +339,28 @@ static uint64_t now_ms(void) {
     return (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
 }
 
+static void (*g_mouse)(int what, int x, int y);
+void win_sdl_on_mouse(void (*mouse)(int what, int x, int y)) { g_mouse = mouse; }
+static void mouse_event(const SDL_Event *e) {
+    static float x, y;
+    float v;
+    int w = 0, h = 0, pw = 0, ph = 0, what = PTR_MOVE;
+    if (e->type == SDL_EVENT_MOUSE_WHEEL) {
+        memcpy(&v, e->pad + MOUSE_OFF_X, sizeof v);
+        if (v == 0.0f) return;
+        what = v > 0.0f ? PTR_WHEEL_UP : PTR_WHEEL_DOWN;
+    } else {
+        memcpy(&x, e->pad + MOUSE_OFF_X, sizeof x);
+        memcpy(&y, e->pad + MOUSE_OFF_Y, sizeof y);
+        if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+            if (e->pad[MOUSE_OFF_BUTTON] != 1 && e->pad[MOUSE_OFF_BUTTON] != 3) return;
+            what = e->pad[MOUSE_OFF_BUTTON] == 1 ? PTR_LEFT : PTR_RIGHT;
+        }
+    }
+    if (!V.GetWindowSize(g_win, &w, &h) || !V.GetWindowSizeInPixels(g_win, &pw, &ph) || w <= 0 || h <= 0) return;
+    g_mouse(what, (int)(x * (float)pw / (float)w), (int)(y * (float)ph / (float)h));
+}
+
 int win_sdl_pump(void (*key)(unsigned msg, unsigned vk, int repeat)) {
     if (!g_win) return 0;
 #ifndef PSP2I_PROD
@@ -382,6 +414,8 @@ int win_sdl_pump(void (*key)(unsigned msg, unsigned vk, int repeat)) {
                 if (vk == VK_RETURN || vk == VK_BACK || vk == VK_ESCAPE || vk == VK_TAB) key(WM_CHAR, vk, 0);
             }
             else { key(WM_KEYUP, vk, 0); g_down[vk] = 0; }
+        } else if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_WHEEL) {
+            if (g_mouse) mouse_event(&e);
         } else if (e.type == SDL_EVENT_TEXT_INPUT && key) {
             const char *t;
             memcpy(&t, e.pad + TEXT_OFF_TEXT, sizeof t);

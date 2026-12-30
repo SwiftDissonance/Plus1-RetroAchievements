@@ -8,7 +8,7 @@ stb/stb_image.h      stb_image v2.34, https://github.com/nothings/stb (commit 1d
                      https://raw.githubusercontent.com/nothings/stb/1da9ade1e66195252114f5da497f244704a6c58d/stb_image.h
                      SHA-256 dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020
                      MIT or public domain, the reader's choice (stb/LICENSE: the end of the file)
-stb/stb_truetype.h   stb_truetype v1.28, the same stb commit; for the game's text on Linux without the PSP fonts
+stb/stb_truetype.h   stb_truetype v1.28, the same stb commit; for the settings menu (port/host/ui.c) and for the game's text on Linux without the PSP fonts
                      (port/host/font_win.c: a system TrueType font, as Windows draws with its own)
                      https://raw.githubusercontent.com/nothings/stb/1da9ade1e66195252114f5da497f244704a6c58d/stb_truetype.h
                      SHA-256 428cfe93520f2aed5e413a220b0db5bba5b17e2ebe5a64e4a8efa9eeeb67ec5f
@@ -24,6 +24,16 @@ recomp_achievements/ RecompAchievements SDK, https://github.com/elripalda/Recomp
   third_party/rcheevos  rcheevos, https://github.com/RetroAchievements/rcheevos
                      (commit eea6461f172d37d36b0d56568f13a505e0a9fd86), MIT (its LICENSE)
   third_party/cjson  cJSON, https://github.com/DaveGamble/cJSON, MIT (its LICENSE)
+
+Vendored for the settings menu's letters (port/host/ui.c):
+
+mplus/mplus_rounded.c  M PLUS Rounded 1c, Medium and Bold, https://github.com/coz-m/MPLUS_FONTS, from the npm
+                     package @expo-google-fonts/m-plus-rounded-1c 0.4.4 (MPLUSRounded1c_500Medium.ttf, SHA-256
+                     eb0a4d475a4d9c0438b11c3d58f302fe465e15b570132569b2d4dc12617b3309, and _700Bold.ttf,
+                     7cc22dbfebb98959d01f4dd86efcb8283ee9754319bfecb03e222ccfa82c65fb), cut down to Latin
+                     letters with fontTools (pyftsubset --no-hinting, U+0020-007E, U+00A0-017F and a few
+                     signs), as a C array
+                     SIL Open Font License 1.1 (mplus/OFL.txt); no reserved font name
 
 Notice only (no code vendored):
 

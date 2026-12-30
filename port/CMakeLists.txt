@@ -57,6 +57,10 @@ add_executable(psp2i
     host/duck_win.c
     host/framerate.c
     host/menu.c
+    host/menu_draw.c
+    host/ui.c
+    host/ui_layer.c
+    third_party/mplus/mplus_rounded.c
     host/menu_font.c
     host/camera.c
     host/lockon.c
@@ -282,7 +286,8 @@ foreach(d ${PSP2I_LICENSE_DIRS})
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb/LICENSE ${d}/stb-LICENSE.txt
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/recomp_achievements/LICENSE ${d}/RecompAchievements-LICENSE.txt
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/recomp_achievements/third_party/rcheevos/LICENSE ${d}/rcheevos-LICENSE.txt
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/recomp_achievements/third_party/cjson/LICENSE ${d}/cJSON-LICENSE.txt)
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/recomp_achievements/third_party/cjson/LICENSE ${d}/cJSON-LICENSE.txt
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/mplus/OFL.txt ${d}/MPLUS-Rounded-OFL.txt)
     if(PSP2I_WASM_PLUGINS)
         list(APPEND PSP2I_LICENSE_CMDS
             COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/wamr/LICENSE ${d}/WAMR-LICENSE.txt
@@ -322,7 +327,7 @@ if(PSP2I_PROD AND TARGET psp2i_atrac)
     add_dependencies(psp2i_licenses psp2i_atrac_source)   # the DLL's licences and its source zip are made first
 endif()
 
-add_executable(test_menu tests/test_menu.c host/menu.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c host/online/oc_saved.c host/online/oc_ini.c)
+add_executable(test_menu tests/test_menu.c host/menu.c host/menu_draw.c host/ui.c third_party/mplus/mplus_rounded.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c host/online/oc_saved.c host/online/oc_ini.c)
 target_include_directories(test_menu PRIVATE host host/online)
 target_link_libraries(test_menu PRIVATE psprecomp psp2i_net)   # psp2i_net: proto.h (oc_saved.c's "auto")
 add_test(NAME test_menu COMMAND test_menu)
@@ -392,7 +397,7 @@ target_sources(psp2i PRIVATE host/prompts.c)
 target_sources(psp2i PRIVATE host/text_fix.c)
 # TEXTURE SCALING (host/texscale.c; Direct3D 11)
 target_sources(psp2i PRIVATE host/texscale.c)
-add_executable(test_saves_import tests/test_saves_import.c host/saves.c host/notice.c host/menu.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c)
+add_executable(test_saves_import tests/test_saves_import.c host/saves.c host/notice.c host/menu.c host/menu_draw.c host/ui.c third_party/mplus/mplus_rounded.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c)
 target_compile_definitions(test_saves_import PRIVATE PSP2I_SAVES_TEST)
 target_include_directories(test_saves_import PRIVATE host)
 target_link_libraries(test_saves_import PRIVATE psprecomp)
@@ -415,7 +420,7 @@ else()   # Linux: the same link on POSIX sockets and threads (host/adhoc_link_po
     target_include_directories(adhoc_peer PRIVATE host)
     target_link_libraries(adhoc_peer PRIVATE psprecomp psp2i_net Threads::Threads)
 endif()
-add_executable(test_achievements tests/test_achievements.c host/achievements.c host/notice.c host/menu.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c)   # RetroAchievements against a pretend server
+add_executable(test_achievements tests/test_achievements.c host/achievements.c host/notice.c host/menu.c host/menu_draw.c host/ui.c third_party/mplus/mplus_rounded.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c)   # RetroAchievements against a pretend server
 target_include_directories(test_achievements PRIVATE host ${PLUS1_VERSION_DIR})
 target_link_libraries(test_achievements PRIVATE psprecomp psp2i_ra)
 add_test(NAME test_achievements COMMAND test_achievements)
@@ -522,7 +527,7 @@ if(PSP2I_ZIG_KIT)
         set(_kit_solibs "$<TARGET_FILE:psp2i_atrac>")
         # path>name, as the licenses/ folder names them (psp2i_licenses below; SDL3; psp2i_atrac's own)
         set(_s ${CMAKE_CURRENT_SOURCE_DIR})
-        set(_kit_licenses "${_s}/../LICENSE>PSP2I_Recomp-LICENSE.txt|${PSPRECOMP_DIR}/LICENSE>psprecomp-LICENSE.txt|${PSPRECOMP_DIR}/THIRD_PARTY.txt>psprecomp-THIRD_PARTY.txt|${_s}/third_party/xbr/LICENSE>xBR-Hyllian-LICENSE.txt|${_s}/../net/enet/LICENSE>ENet-LICENSE.txt|${_s}/third_party/xxhash/LICENSE>xxHash-LICENSE.txt|${_s}/third_party/stb/LICENSE>stb-LICENSE.txt|${_s}/third_party/recomp_achievements/LICENSE>RecompAchievements-LICENSE.txt|${_s}/third_party/recomp_achievements/third_party/rcheevos/LICENSE>rcheevos-LICENSE.txt|${_s}/third_party/recomp_achievements/third_party/cjson/LICENSE>cJSON-LICENSE.txt|$<TARGET_FILE_DIR:psp2i_atrac>/licenses>")
+        set(_kit_licenses "${_s}/../LICENSE>PSP2I_Recomp-LICENSE.txt|${PSPRECOMP_DIR}/LICENSE>psprecomp-LICENSE.txt|${PSPRECOMP_DIR}/THIRD_PARTY.txt>psprecomp-THIRD_PARTY.txt|${_s}/third_party/xbr/LICENSE>xBR-Hyllian-LICENSE.txt|${_s}/../net/enet/LICENSE>ENet-LICENSE.txt|${_s}/third_party/xxhash/LICENSE>xxHash-LICENSE.txt|${_s}/third_party/stb/LICENSE>stb-LICENSE.txt|${_s}/third_party/recomp_achievements/LICENSE>RecompAchievements-LICENSE.txt|${_s}/third_party/recomp_achievements/third_party/rcheevos/LICENSE>rcheevos-LICENSE.txt|${_s}/third_party/recomp_achievements/third_party/cjson/LICENSE>cJSON-LICENSE.txt|${_s}/third_party/mplus/OFL.txt>MPLUS-Rounded-OFL.txt|$<TARGET_FILE_DIR:psp2i_atrac>/licenses>")
         if(PSP2I_WASM_PLUGINS)
             string(APPEND _kit_licenses "|${_s}/third_party/wamr/LICENSE>WAMR-LICENSE.txt|${_s}/third_party/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/LICENSE>WAMR-WASI-LICENSE.txt")
         endif()

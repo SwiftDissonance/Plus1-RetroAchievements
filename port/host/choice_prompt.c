@@ -1,4 +1,5 @@
 #include "choice_prompt.h"
+#include "ui.h"
 
 #include <string.h>
 
@@ -39,32 +40,22 @@ int cp_key(choice_prompt *p, int ch) {
     return 0;
 }
 
-static void fill(menu_image *img, int x, int y, int w, int h, uint32_t argb) {
-    for (int j = y; j < y + h; j++) {
-        if (j < 0 || j >= img->h) continue;
-        for (int i = x; i < x + w; i++)
-            if (i >= 0 && i < img->w) img->px[j * img->w + i] = argb;
-    }
-}
-
-#define YELLOW 0xFFD040u
-#define WHITE  0xFFFFFFu
-#define GREY   0x909090u
-
 void cp_draw(const choice_prompt *p, menu_image *img) {
     if (!p->open) return;
-    const int lh = p->nbody ? p->nbody * 10 + 4 : 0;
-    const int bw = 6 * 50, bh = 76 + lh, x = (img->w - bw) / 2, y = (img->h - bh) / 2;
-    fill(img, x - 1, y - 1, bw + 2, bh + 2, 0xFF6080A0u);
-    fill(img, x, y, bw, bh, 0xF0101820u);
-    menu_text(img, x + 8, y + 7, p->title, YELLOW);
-    for (int i = 0; i < p->nbody; i++) menu_text(img, x + 14, y + 21 + i * 10, p->body[i], WHITE);
+    const ui o = ui_on(img), *u = &o;
+    const float lh = p->nbody ? (float)p->nbody * 10.0f + 4.0f : 0.0f, w = 320.0f, h = 92.0f + lh, x = (480.0f - w) / 2.0f, y = (272.0f - h) / 2.0f;
+    ui_dim(u, 0x70020A18u);
+    ui_panel(u, x, y, w, h);
+    ui_title(u, x + 0.8f, y + 0.8f, w - 1.6f, 15.0f);
+    ui_text_cut(u, UI_BOLD, 9.0f, x + 10.0f, y + 5.0f, w - 24.0f, p->title, UI_WHITE);
+    for (int i = 0; i < p->nbody; i++) ui_text_cut(u, UI_REGULAR, 8.0f, x + 16.0f, y + 22.0f + (float)i * 10.0f, w - 32.0f, p->body[i], UI_TEXT);
     for (int i = 0; i < 2; i++) {
-        const int sel = p->sel == i, ry = y + 24 + lh + i * 13;
-        if (sel) fill(img, x + 6, ry - 2, bw - 12, 12, 0xFF283C54u);
-        menu_text(img, x + 12, ry, sel ? ">" : " ", YELLOW);
-        menu_text(img, x + 24, ry, p->item[i], sel ? YELLOW : WHITE);
+        const int sel = p->sel == i;
+        const float ry = y + 22.0f + lh + (float)i * 16.0f;
+        if (sel) ui_pick(u, x + 8.0f, ry, w - 16.0f, 14.0f);
+        ui_text_cut(u, sel ? UI_BOLD : UI_REGULAR, 9.0f, x + 18.0f, ry + 3.8f, w - 36.0f, p->item[i], sel ? UI_WHITE : UI_TEXT);
     }
-    if (p->note[p->sel]) menu_text(img, x + 8, y + 52 + lh, p->note[p->sel], GREY);
-    menu_text(img, x + 8, y + 64 + lh, "CIRCLE / ENTER: ACCEPT   CROSS / ESC: BACK", GREY);
+    if (p->note[p->sel]) ui_text_cut(u, UI_REGULAR, 7.8f, x + 12.0f, y + 58.0f + lh, w - 24.0f, p->note[p->sel], UI_DIM);
+    ui_box(u, x + 10.0f, y + 70.0f + lh, w - 20.0f, 0.5f, 0, 0, 0, 0, UI_EDGE_LO, UI_EDGE_LO, 0, 0);
+    ui_prompts(u, x + 12.0f, y + 77.0f + lh);
 }

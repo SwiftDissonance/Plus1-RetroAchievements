@@ -75,13 +75,38 @@ static void test_open_close(void) {
     CHECK(m.sel == MENU_QUIT);
     CHECK(menu_update(&m, MI_LEFT, 0) == 0 && m.open);
     menu_update(&m, 0, 0);
+    CHECK(menu_update(&m, MI_CONFIRM, 0) == 0 && m.open && m.confirm == MENU_QUIT);          /* asks first */
+    menu_update(&m, 0, 0);
+    CHECK(menu_update(&m, MI_BACK, 0) == 0 && m.open && !m.confirm && m.sel == MENU_QUIT);   /* no */
+    menu_update(&m, 0, 0);
+    menu_update(&m, MI_CONFIRM, 0); menu_update(&m, 0, 0);
+    menu_update(&m, MI_UP, 0); menu_update(&m, 0, 0);                                        /* moved on: asks again */
+    CHECK(!m.confirm && m.sel == MENU_RESTART);
+    menu_update(&m, MI_DOWN, 0); menu_update(&m, 0, 0);
+    CHECK(menu_update(&m, MI_CONFIRM, 0) == 0 && m.open);
+    menu_update(&m, 0, 0);
     CHECK(menu_update(&m, MI_CONFIRM, 0) == (MFX_CLOSED | MFX_QUIT) && !m.open);
 
     menu_update(&m, 0, 0);
     menu_update(&m, MI_TOGGLE, 0); menu_update(&m, 0, 0);
     for (int i = 0; i < 3; i++) { menu_update(&m, MI_UP, 0); menu_update(&m, 0, 0); }
     CHECK(m.sel == MENU_RESTART);
+    CHECK(menu_update(&m, MI_CONFIRM, 0) == 0 && m.open && m.confirm == MENU_RESTART);
+    menu_update(&m, 0, 0);
     CHECK(menu_update(&m, MI_CONFIRM, 0) == (MFX_CLOSED | MFX_QUIT | MFX_RESTART) && !m.open);
+
+    /* L and R: the categories, round, from a page inside one too; FONT, RESTART.. are passed over */
+    menu_update(&m, 0, 0);
+    menu_update(&m, MI_TOGGLE, 0); menu_update(&m, 0, 0);
+    menu_update(&m, MI_CONFIRM, 0); menu_update(&m, 0, 0);
+    CHECK(m.page == MENU_PAGE_GRAPHICS);
+    static const int NEXT[] = { MENU_PAGE_HUD, MENU_PAGE_AUDIO, MENU_PAGE_NETWORK, MENU_PAGE_RA, MENU_PAGE_CONTROLS, MENU_PAGE_TESTS, MENU_PAGE_GRAPHICS };
+    for (int i = 0; i < 7; i++) { menu_update(&m, MI_R, 0); menu_update(&m, 0, 0); CHECK(m.page == NEXT[i] && menu_page_of(m.sel) == m.page); }
+    menu_update(&m, MI_L, 0); menu_update(&m, 0, 0);
+    CHECK(m.page == MENU_PAGE_TESTS);
+    m.page = MENU_PAGE_KEYS; m.sel = MENU_KEY_FIRST;
+    menu_update(&m, MI_L, 0); menu_update(&m, 0, 0);
+    CHECK(m.page == MENU_PAGE_RA);
 }
 
 static void test_values(void) {
@@ -343,9 +368,8 @@ static void test_values(void) {
     CHECK(menu_update(&m, MI_CONFIRM, 0) == 0 && m.page == MENU_PAGE_KEYS && m.sel == MENU_KEY_FIRST + KB_UP);
     menu_update(&m, 0, 0);
     {
-        int x, y, bw, bh;
-        menu_box(&m, 480, 272, &x, &y, &bw, &bh);
-        CHECK(bh == 261 + 11 * (19 - 16) - 24 && bh <= 272);   /* 17 keys (FIRST PERSON the last), DEFAULT KEYS, BACK */
+        menu_line l[MENU_MAX_LINES];
+        CHECK(menu_layout(&m, l) == 19);                       /* 17 keys (FIRST PERSON the last), DEFAULT KEYS, BACK */
     }
     CHECK(menu_update(&m, MI_RIGHT, 0) == 0 && !m.key_wait && m.key_col == 1);   /* test_keys_page has the rest */
     menu_update(&m, 0, 0);
@@ -705,8 +729,14 @@ static void test_draw(void) {
 
     m.open = 1;
     menu_draw(&m, &img, 30, "F1");
-    CHECK(changed_inside(96, 5, 384, 266));
-    CHECK(!changed_outside(96, 5, 384, 266));
+    CHECK(changed_inside(0, 0, 480, 272));                     /* the whole picture: dimmed behind the windows */
+    {   /* as a layer: nothing solid between the windows, and the same page at any size */
+        static uint32_t px[1200 * 680];
+        menu_image layer = { px, 1200, 680, 1 };
+        menu_draw(&m, &layer, 30, "F1");
+        CHECK((px[0] >> 24) > 0x40 && (px[0] >> 24) < 0xC0);
+        CHECK((px[300 * 1200 + 700] >> 24) > 0xC0);            /* inside the page's window */
+    }
 
     for (int i = 0; i < 480 * 272; i++) g_img[i] = 0xFF808080u;
     fps_draw(&fm, &img);
@@ -899,6 +929,20 @@ static void test_camera_hooks(void) {
     psp_mem_free();
 }
 
+/* Where to tap an item: its name (0), its value's left or first part (1), right or second part (2). */
+static int tap_at(const menu_state *m, int item, int part, int *px, int *py) {
+    float x, y, w, h, at;
+    if (!menu_item_rect(m, item, &x, &y, &w, &h)) return 0;
+    if (part) x = menu_slider(m, item, &at) ? MENU_VALUE_X + (part == 1 ? 0.0f : MENU_SLIDER_W) : part == 1 ? MENU_VALUE_X + 4.0f : MENU_COL2_X + 20.0f;
+    else x += 10.0f;
+    if (px) { *px = (int)x; *py = (int)(y + h / 2); }
+    return 1;
+}
+static int tap(menu_state *m, int item, int part) {
+    int x, y;
+    return tap_at(m, item, part, &x, &y) ? menu_touch(m, 480, 272, x, y) : -1;
+}
+
 static void test_touch_host(void) {
     menu_state m;
     menu_init(&m, 30, 1);
@@ -911,61 +955,91 @@ static void test_touch_host(void) {
     menu_update(&m, MI_UP, 0); menu_update(&m, 0, 0);
     CHECK(m.sel == MENU_CLOSE);
 
-    int x, y, bw, bh;
-    menu_box(&m, 480, 272, &x, &y, &bw, &bh);
-    CHECK(bh == 261 + 11 * (8 - 16));                      /* AUDIO, CONTROLS, TESTS, PLUGINS x2, RESTART, QUIT, CLOSE */
-    int row0 = y + 8 + 9 + 8;
-    CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 3) == 0 && m.page == MENU_PAGE_AUDIO && m.sel == MENU_MASTER_VOL);
-    menu_box(&m, 480, 272, &x, &y, &bw, &bh);
-    CHECK(bh == 261 + 11 * (4 - 16));                      /* MASTER, SFX (MUSIC hidden), ATTENUATION, BACK */
-    row0 = y + 8 + 9 + 8;
-    CHECK(menu_touch(&m, 480, 272, x + 140, row0 + 11 + 3) == MFX_AUDIO && m.sel == MENU_SFX_VOL && m.vol[VOL_SFX] == VOL_STEPS - 1);
-    CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 11 + 3) == MFX_AUDIO && m.vol[VOL_SFX] == VOL_STEPS);
-    CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 11 * 3 + 3) == 0 && m.page == MENU_PAGE_MAIN && m.sel == MENU_AUDIO);
-    menu_box(&m, 480, 272, &x, &y, &bw, &bh);
-    row0 = y + 8 + 9 + 8;
-    CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 11 + 3) == 0 && m.page == MENU_PAGE_CONTROLS);
+    CHECK(tap(&m, MENU_AUDIO, 0) == 0 && m.page == MENU_PAGE_AUDIO && m.sel == MENU_MASTER_VOL);
+    CHECK(tap(&m, MENU_SFX_VOL, 1) == MFX_AUDIO && m.sel == MENU_SFX_VOL && m.vol[VOL_SFX] == VOL_STEPS - 1);   /* left of a slider's knob */
+    CHECK(tap(&m, MENU_SFX_VOL, 2) == MFX_AUDIO && m.vol[VOL_SFX] == VOL_STEPS);
+    CHECK(tap(&m, MENU_SFX_VOL, 0) == 0 && m.vol[VOL_SFX] == VOL_STEPS);                                        /* its name: only picked */
+    CHECK(tap(&m, MENU_AUDIO_BACK, 0) == 0 && m.page == MENU_PAGE_MAIN && m.sel == MENU_AUDIO);
+    CHECK(tap(&m, MENU_CONTROLS, 0) == 0 && m.page == MENU_PAGE_CONTROLS);
 
     menu_hide_none(&m);
-    menu_box(&m, 480, 272, &x, &y, &bw, &bh);
-    CHECK(bh == 261 + 11 * (13 - 16));                     /* twelve CONTROLS items (CONTROLLER, KEYBOARD TYPING, ENHANCED LOCK ON too) and BACK */
-    row0 = y + 8 + 9 + 8;
-    CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 3) == MFX_RS_ON && !m.rs_on);
-    const int alpha_row = row0 + 11 * 11, color_row = row0 + 11 * 10;
-    CHECK(menu_touch(&m, 480, 272, x + 200, alpha_row + 3) == MFX_TOUCH && m.touch_alpha == TOUCH_ALPHA_DEFAULT + 1);
-    CHECK(menu_touch(&m, 480, 272, x + 140, alpha_row + 3) == MFX_TOUCH && m.touch_alpha == TOUCH_ALPHA_DEFAULT);
-    for (int i = 0; i < 12; i++) menu_touch(&m, 480, 272, x + 140, alpha_row + 3);
-    CHECK(m.touch_alpha == TOUCH_ALPHA_MIN);
-    CHECK(menu_touch(&m, 480, 272, x + 200, color_row + 3) == MFX_TOUCH && m.touch_color == TOUCH_WHITE);
-    CHECK(menu_touch(&m, 480, 272, x + 140, color_row + 3) == MFX_TOUCH && m.touch_color == TOUCH_DEFAULT);
+    CHECK(tap(&m, MENU_RS_ON, 1) == MFX_RS_ON && !m.rs_on);
+    m.sel = MENU_CONTROLS_BACK; menu_update(&m, 0, 0);                                                          /* scrolled down */
+    CHECK(!tap_at(&m, MENU_RS_ON, 0, NULL, NULL));
+    CHECK(tap(&m, MENU_TOUCH_ALPHA, 2) == MFX_TOUCH && m.touch_alpha == TOUCH_ALPHA_DEFAULT + 1);
+    CHECK(tap(&m, MENU_TOUCH_ALPHA, 1) == MFX_TOUCH && m.touch_alpha == TOUCH_ALPHA_DEFAULT);
+    CHECK(tap(&m, MENU_TOUCH_COLOR, 2) == MFX_TOUCH && m.touch_color == TOUCH_WHITE);
+    CHECK(tap(&m, MENU_TOUCH_COLOR, 1) == MFX_TOUCH && m.touch_color == TOUCH_DEFAULT);
     CHECK(menu_touch_color_parse("yellow") == TOUCH_YELLOW && menu_touch_color_parse("nope") < 0);
-    CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 11 * 4 + 3) == MFX_MOUSE_CAM && m.mouse_cam);
-    CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 11 * 5 + 3) == 0 && m.page == MENU_PAGE_KEYS);
-    menu_box(&m, 480, 272, &x, &y, &bw, &bh);
-    row0 = y + 8 + 9 + 8;
-    CHECK(menu_touch(&m, 480, 272, x + 140, row0 + 11 * KB_CROSS + 3) == MFX_KEY_WAIT && m.key_wait == MENU_KEY_FIRST + KB_CROSS);
-    CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 3) == 0 && !m.key_wait);
-    CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 11 * 17 + 3) == MFX_KEYS);
+    m.sel = MENU_RS_ON; menu_update(&m, 0, 0);
+    CHECK(tap(&m, MENU_MOUSE_CAM, 1) == MFX_MOUSE_CAM && m.mouse_cam);
+    CHECK(tap(&m, MENU_KEYS, 0) == 0 && m.page == MENU_PAGE_KEYS);
+    CHECK(tap(&m, MENU_KEY_FIRST + KB_CROSS, 1) == MFX_KEY_WAIT && m.key_wait == MENU_KEY_FIRST + KB_CROSS);
+    CHECK(tap(&m, MENU_KEY_FIRST, 1) == 0 && !m.key_wait);
+    m.sel = MENU_KEYS_RESET; menu_update(&m, 0, 0);
+    CHECK(tap(&m, MENU_KEYS_RESET, 0) == MFX_KEYS);
     CHECK(menu_touch(&m, 480, 272, 2, 2) == 0 && m.page == MENU_PAGE_CONTROLS && m.sel == MENU_KEYS);
-    menu_box(&m, 480, 272, &x, &y, &bw, &bh);
-    row0 = y + 8 + 9 + 8;
-    CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 11 * 6 + 3) == 0 && m.page == MENU_PAGE_PAD);
-    menu_box(&m, 480, 272, &x, &y, &bw, &bh);
-    row0 = y + 8 + 9 + 8;
-    CHECK(menu_touch(&m, 480, 272, x + 215, row0 + 11 * PADR_L + 3) == 0 && m.pad_wait == MENU_PAD_FIRST + PADR_L && m.pad_col == 1);
-    CHECK(menu_touch(&m, 480, 272, x + 135, row0 + 3) == 0 && !m.pad_wait);        /* a tap ends the wait */
-    CHECK(menu_touch(&m, 480, 272, x + 135, row0 + 3) == 0 && m.pad_wait == MENU_PAD_FIRST + PADR_UP && m.pad_col == 0);
+    CHECK(tap(&m, MENU_PAD, 0) == 0 && m.page == MENU_PAGE_PAD);
+    CHECK(tap(&m, MENU_PAD_FIRST + PADR_L, 2) == 0 && m.pad_wait == MENU_PAD_FIRST + PADR_L && m.pad_col == 1);
+    CHECK(tap(&m, MENU_PAD_FIRST, 1) == 0 && !m.pad_wait);                                                      /* a tap ends the wait */
+    CHECK(tap(&m, MENU_PAD_FIRST, 1) == 0 && m.pad_wait == MENU_PAD_FIRST + PADR_UP && m.pad_col == 0);
     menu_pad_cancel(&m);
-    CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 11 * PADR_N + 3) == MFX_PAD);   /* DEFAULT BUTTONS */
+    m.sel = MENU_PAD_RESET; menu_update(&m, 0, 0);
+    CHECK(tap(&m, MENU_PAD_RESET, 0) == MFX_PAD);
     CHECK(menu_touch(&m, 480, 272, 2, 2) == 0 && m.page == MENU_PAGE_CONTROLS && m.sel == MENU_PAD);
-    menu_box(&m, 480, 272, &x, &y, &bw, &bh);
-    row0 = y + 8 + 9 + 8;
-    CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 11 * 12 + 3) == 0 && m.page == MENU_PAGE_MAIN && m.sel == MENU_CONTROLS);
-    menu_box(&m, 480, 272, &x, &y, &bw, &bh);
-    row0 = y + 8 + 9 + 8;
-    CHECK(menu_touch(&m, 480, 272, x + 200, row0 + 11 * 6 + 3) == 0 && m.page == MENU_PAGE_CONTROLS);   /* GRAPHICS, HUD, AUDIO, NETWORK, RETROACHIEVEMENTS, FONT, CONTROLS */
-    CHECK(menu_touch(&m, 480, 272, 2, 2) == 0 && m.open && m.page == MENU_PAGE_MAIN);
+
+    /* another category straight from a page; the page beside the categories; pointing */
+    CHECK(tap(&m, MENU_HUD, 0) == 0 && m.page == MENU_PAGE_HUD);
+    CHECK(menu_touch(&m, 480, 272, 2, 2) == 0 && m.open && m.page == MENU_PAGE_MAIN && m.sel == MENU_HUD);
+    {
+        menu_state page;
+        int x, y;
+        CHECK(menu_right(&m, &page) == 1 && page.page == MENU_PAGE_HUD && tap_at(&page, MENU_TIMER, 1, &x, &y));
+        menu_hover(&m, 480, 272, x, y);
+        CHECK(m.page == MENU_PAGE_MAIN && m.sel == MENU_HUD);                                                   /* only looked at */
+        CHECK(menu_touch(&m, 480, 272, x, y) == MFX_RENDER_SCALE && m.page == MENU_PAGE_HUD && m.sel == MENU_TIMER && !m.timer);
+        CHECK(tap_at(&m, MENU_BUBBLES, 1, &x, &y));
+        menu_hover(&m, 480, 272, x, y);
+        CHECK(m.sel == MENU_BUBBLES && m.bubbles == 100);
+        menu_touch(&m, 480, 272, 2, 2);
+        CHECK(tap_at(&m, MENU_FONT, 0, &x, &y));
+        menu_hover(&m, 480, 272, x, y);
+        CHECK(m.sel == MENU_FONT && m.page == MENU_PAGE_MAIN);
+    }
+    CHECK(tap(&m, MENU_QUIT, 0) == 0 && m.open && tap(&m, MENU_CLOSE, 0) == MFX_CLOSED && !m.open);              /* asked, and not said again */
+    m.open = 1; m.confirm = 0;
+    CHECK(tap(&m, MENU_QUIT, 0) == 0 && tap(&m, MENU_QUIT, 0) == (MFX_CLOSED | MFX_QUIT));
+    m.open = 1;
     CHECK(menu_touch(&m, 480, 272, 2, 2) == MFX_CLOSED && !m.open);
+}
+
+/* Every page, every row picked: in sight, on a place of its own, inside the window; and drawn. */
+static void test_layout(void) {
+    static uint32_t px[480 * 272];
+    menu_image img = { px, 480, 272, 0 };
+    menu_state m;
+    menu_init(&m, 60, 0);
+    menu_hide_none(&m);
+    m.open = 1;
+    m.plugin_n = 30; m.plugin_label = t_plugin_label; m.plugin_enabled = t_plugin_enabled;
+    for (int page = MENU_PAGE_MAIN; page <= MENU_PAGE_RA_LIST; page++) {
+        for (int i = 0; i < MENU_ITEMS; i++) {
+            float x, y, w, h;
+            if (menu_page_of(i) != page || i == MENU_RA_LIST_BACK || (i > MENU_RA_FIRST && i < MENU_RA_LIST_BACK)) continue;
+            m.page = page; m.sel = i;
+            menu_update(&m, 0, 0);
+            CHECK(menu_item_rect(&m, i, &x, &y, &w, &h));
+            CHECK(y >= MENU_BODY_Y && y + h <= MENU_BODY_Y + MENU_BODY_H);
+            CHECK(x >= MENU_LEFT_X && x + w <= MENU_RIGHT_X + MENU_RIGHT_W);
+            float before = 0;
+            for (int k = 0; k < MENU_ITEMS; k++) {            /* top to bottom, none over another */
+                if (menu_page_of(k) != page || !menu_item_rect(&m, k, &x, &y, &w, &h)) continue;
+                CHECK(y >= before);
+                before = y + h - 0.01f;
+            }
+            menu_draw(&m, &img, 60, "F1");
+        }
+    }
 }
 
 /* AUDIO > ENGLISH VOICES (ours): hidden until the host says english_voices/ is there; then it
@@ -1424,10 +1498,8 @@ static void test_pad_page(void) {
 #define PRESS(k) (fx = menu_update(&m, (k), 0), menu_update(&m, 0, 0), fx)
 #define HELD(r) menu_pad_step(&m, (r), &taken)
 #define ROW(r) (m.sel = MENU_PAD_FIRST + (r))
-    int fx, x, y, bw, bh;
+    int fx;
     CHECK(PRESS(MI_CONFIRM) == 0 && m.page == MENU_PAGE_PAD && m.sel == MENU_PAD_FIRST + PADR_UP);
-    menu_box(&m, 480, 272, &x, &y, &bw, &bh);
-    CHECK(y >= 0 && bh == 261 && bh <= 272);
     for (int r = PADR_UP; r < PADR_N; r++) { CHECK(m.sel == MENU_PAD_FIRST + r); PRESS(MI_DOWN); }
     CHECK(m.sel == MENU_PAD_RESET); PRESS(MI_DOWN);
     CHECK(m.sel == MENU_PAD_BACK); PRESS(MI_DOWN);
@@ -1477,7 +1549,7 @@ static void test_pad_page(void) {
     PRESS(MI_CONFIRM); HELD(0); menu_pad_cancel(&m);
     CHECK(!m.pad_wait && HELD(P1) == 0 && !taken && m.open && m.page == MENU_PAGE_PAD);
 
-    /* the page's pictures stay in the box, at their widest, waiting and with the message */
+    /* the page draws at its widest, waiting and with the message */
     menu_image img = { g_img, 480, 272 };
     for (int k = 0; k < 6; k++) {
         menu_state d = m;
@@ -1490,9 +1562,7 @@ static void test_pad_page(void) {
         if (k == 4) d.pad_msg = 1;
         for (int i = 0; i < 480 * 272; i++) g_img[i] = 0xFF808080u;
         menu_draw(&d, &img, 60, "F1");
-        CHECK(changed_inside(x + 1, y + 1, x + bw - 1, y + bh - 1) && !changed_outside(x, y, x + bw, y + bh));
-        for (int j = y + 1; j < y + bh - 1; j++)            /* no text on the frame */
-            CHECK(g_img[j * 480 + x + bw - 1] == 0xFFA0A0A0u);
+        CHECK(changed_inside(0, 0, 480, 272));
     }
 
     m.sel = MENU_PAD_RESET;
@@ -1597,7 +1667,7 @@ static int keys_once(const key_binds *b) {                  /* no key twice */
 static void test_keys_page(void) {
     menu_state m;
     key_binds def;
-    int fx, x, y, bw, bh;
+    int fx;
 #define PRESS(k) (fx = menu_update(&m, (k), 0), menu_update(&m, 0, 0), fx)
 #define ROW(r) (m.sel = MENU_KEY_FIRST + (r))
 #define BIND(vk) do { CHECK(PRESS(MI_CONFIRM) == MFX_KEY_WAIT && m.key_wait == m.sel);   /* as main.c's key_capture */ \
@@ -1608,8 +1678,6 @@ static void test_keys_page(void) {
     menu_update(&m, MI_TOGGLE, 0); menu_update(&m, 0, 0);
     m.page = MENU_PAGE_CONTROLS; m.sel = MENU_KEYS;
     CHECK(PRESS(MI_CONFIRM) == 0 && m.page == MENU_PAGE_KEYS && m.key_col == 0);
-    menu_box(&m, 480, 272, &x, &y, &bw, &bh);
-    CHECK(y >= 0 && bh <= 272);
 
     ROW(KB_L);                                              /* the first key; the second stays none */
     BIND('Z'); CHECK(key_is(&m.keys, KB_L, "Z", ""));
@@ -1658,12 +1726,13 @@ static void test_keys_page(void) {
     key_binds_default(&m.keys); m.key_col = 0;
 
     /* a tap picks the column under it */
-    CHECK(menu_touch(&m, 480, 272, x + 130 + 85, y + 25) == MFX_KEY_WAIT && m.key_col == 1 && m.key_wait == MENU_KEY_FIRST);
+    m.sel = MENU_KEY_FIRST; menu_update(&m, 0, 0);
+    CHECK(tap(&m, MENU_KEY_FIRST, 2) == MFX_KEY_WAIT && m.key_col == 1 && m.key_wait == MENU_KEY_FIRST);
     menu_key_done(&m);
-    CHECK(menu_touch(&m, 480, 272, x + 130 + 10, y + 25) == MFX_KEY_WAIT && m.key_col == 0);
+    CHECK(tap(&m, MENU_KEY_FIRST, 1) == MFX_KEY_WAIT && m.key_col == 0);
     menu_key_done(&m);
 
-    /* the pictures stay in the box, with the longest names, either one picked, and waiting */
+    /* the page draws with the longest names, either one picked, and waiting */
     menu_image img = { g_img, 480, 272 };
     for (int k = 0; k < 5; k++) {
         menu_state d = m;
@@ -1674,8 +1743,7 @@ static void test_keys_page(void) {
         else if (k > 1) d.key_wait = d.sel;
         for (int i = 0; i < 480 * 272; i++) g_img[i] = 0xFF808080u;
         menu_draw(&d, &img, 60, "F1");
-        CHECK(changed_inside(x + 1, y + 1, x + bw - 1, y + bh - 1) && !changed_outside(x, y, x + bw, y + bh));
-        for (int j = y + 1; j < y + bh - 1; j++) CHECK(g_img[j * 480 + x + bw - 1] == 0xFFA0A0A0u);   /* no text on the frame */
+        CHECK(changed_inside(0, 0, 480, 272));
     }
 #undef PRESS
 #undef ROW
@@ -1779,12 +1847,12 @@ static void test_key_defaults(void) {
     m.keys.vk[KB_CIRCLE][0] = 2; m.keys.vk[KB_CROSS][0] = 1;         /* MOUSE RIGHT, MOUSE LEFT */
     for (int i = 0; i < 480 * 272; i++) g_img[i] = 0xFF808080u;
     menu_draw(&m, &img, 30, "F1");
-    CHECK(!changed_outside(96, 5, 384, 266));
+    CHECK(changed_inside(0, 0, 480, 272));
     /* CIRCLE/CROSS's help (the controller only) fits too */
     m.page = MENU_PAGE_CONTROLS; m.sel = MENU_SWAP_OC; m.swap_oc = 1;
     for (int i = 0; i < 480 * 272; i++) g_img[i] = 0xFF808080u;
     menu_draw(&m, &img, 30, "F1");
-    CHECK(changed_inside(96, 5, 384, 266) && !changed_outside(96, 5, 384, 266));
+    CHECK(changed_inside(0, 0, 480, 272));
 }
 
 /* The Sticky Keys shortcut (stickykeys.h): only SKF_HOTKEYACTIVE changes, only when the user has it on,
@@ -2067,24 +2135,6 @@ static void test_moves(void) {
     CHECK(key_is_free(F4, F4, F1, binds, 3) && !key_is_free(F4, F1, F1, binds, 3) && !key_is_free(F4, F4, F4, binds, 3));
     binds[2] = F4;
     CHECK(!key_is_free(F4, F4, F1, binds, 3));
-
-    /* every row a page can show at once fits the 272-line picture */
-    for (int gl = 0; gl < 2; gl++) {
-        int x, y, bw, bh;
-        menu_init(&m, 60, 0);
-        m.open = 1;
-        m.hidden[MENU_TEX_SCALE] = 0;
-        if (!gl) {
-            menu_hide(&m, MENU_RENDER_SCALE);
-            m.hidden[MENU_D3D_SCALE] = m.hidden[MENU_FXAA] = m.hidden[MENU_CROP] = m.hidden[MENU_AUTO_HDR] = 0;
-        }
-        m.page = MENU_PAGE_GRAPHICS;
-        menu_box(&m, 480, 272, &x, &y, &bw, &bh);
-        CHECK(y >= 0 && bh <= 272);
-        m.page = MENU_PAGE_NETWORK;
-        menu_box(&m, 480, 272, &x, &y, &bw, &bh);
-        CHECK(y >= 0 && bh <= 272);
-    }
 }
 
 /* HUD > HUD SIZE: 100 to 50 in steps of 5; hud_size= in Plus1.ini. */
@@ -2142,6 +2192,7 @@ int main(void) {
     test_framerate();
     test_camera_hooks();
     test_touch_host();
+    test_layout();
     test_lockon_step();
     test_pad_ini();
     test_pad_inputs();

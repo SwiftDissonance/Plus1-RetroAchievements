@@ -11,5 +11,7 @@ int   win_sdl_size(int *w, int *h);            /* the drawable size in pixels: 0
 /* Handles the window's events: each key as Windows' WM_KEYDOWN / WM_KEYUP with its Windows key
  * number (winkeys.h; repeat: it was down already). 1 when the window was closed. */
 int   win_sdl_pump(void (*key)(unsigned msg, unsigned vk, int repeat));
+/* The mouse, for the port's own windows: what (menu.h PTR_*) and where, in the drawable's pixels. */
+void  win_sdl_on_mouse(void (*mouse)(int what, int x, int y));
 
 #endif

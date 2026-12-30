@@ -40,6 +40,7 @@ void psp_recomp_register(void);   /* the generated code's dispatch table (gen/re
 #include "join_prompt.h"
 #include "choice_prompt.h"
 #include "achievements.h"
+#include "ui_layer.h"
 #include "boss_fade.h"
 #include "list_page.h"
 #include "camera.h"
@@ -224,11 +225,12 @@ static void show_job(void *p) {
     g_sh_queued = 0;
     ReleaseSRWLockExclusive(&g_pr_lock);
     if (scaled && addr && gl_ge_show_scaled(addr, stride, fmt, g_sh_layer_work, w, h, x, y, vw, vh, cw, ch)) {
+        gl_draw_ui(x, y, vw, vh, ch);
         gl_ge_frame_mark();
         gl_platform_swap();
         return;
     }
-    if (gl_blit_frame(g_sh_work, w, h, x, y, vw, vh, cw, ch) == 0) gl_platform_swap();
+    if (gl_blit_frame(g_sh_work, w, h, x, y, vw, vh, cw, ch) == 0) { gl_draw_ui(x, y, vw, vh, ch); gl_platform_swap(); }
 }
 
 static void gl_show_mt(const uint32_t *px, int w, int h, int x, int y, int vw, int vh, int cw, int ch,
@@ -413,7 +415,53 @@ static fps_meter  g_fpsm;
 static fps_meter  g_shownm;
 static uint32_t   g_host_held, g_host_latched;
 static uint32_t   g_keys_latched;
+static void menu_mouse(int what, int cx, int cy);
 static char       g_menu_key_name[8] = "F1";
+
+/* The port's own windows: messages, unlocks, the menu, the prompts. */
+static void draw_ui_into(menu_image *img) {
+    menu_draw(&g_menu, img, framerate_game_fps(), g_menu_key_name);
+    notice_draw(img, g_menu.open ? 9 : 36);              /* notice.c: saves, keys, sign-ins; over the menu's heading, or under the plugins' toasts */
+    ach_draw(img, !g_menu.hide_hud && !g_menu.open);
+    jp_draw(&g_jp, img);
+    cp_draw(&g_cp, img);
+}
+
+/* 1: they are drawn into the PSP-sized overlay, where the window cannot show the sharp layer (GDI) and
+ * for the pictures the tests take. */
+static int g_ui_inline = 1;
+
+/* The sharp layer (ui_layer.h) for a game picture w x h pixels large in the window; w 0: not possible.
+ * Drawn only when something on it changed, and twice a second for what a plugin shows in the menu. */
+static void ui_compose(int w, int h) {
+    typedef struct { menu_state m; join_prompt jp; choice_prompt cp; int w, h, fps, notes, ach, hud; char key[8]; } looks;
+    static looks was, is;
+    static int age;
+    g_ui_inline = w <= 0 || h <= 0;
+    const int moving = ach_drawing(!g_menu.hide_hud && !g_menu.open), notes = notice_showing();
+    if (g_ui_inline || (!g_menu.open && !g_jp.open && !g_cp.open && !moving && !notes)) {
+        ui_layer_hide();
+        age = 0;
+        return;
+    }
+    while (w > 2560) { w /= 2; h /= 2; }                 /* a 4K window: half its size, scaled evenly */
+    memcpy(&is.m, &g_menu, sizeof is.m);
+    memcpy(&is.jp, &g_jp, sizeof is.jp);
+    memcpy(&is.cp, &g_cp, sizeof is.cp);
+    is.m.prev = is.m.game_mask = is.jp.prev = is.jp.prev_psp = is.cp.prev = 0;
+    is.m.hold = is.m.pad_wait_n = 0;                     /* what counts and does not show */
+    is.m.key_msg = is.m.key_msg > 0;
+    is.m.pad_msg = is.m.pad_msg > 0;
+    is.w = w; is.h = h; is.fps = framerate_game_fps(); is.notes = notes; is.ach = moving; is.hud = g_menu.hide_hud;
+    memcpy(is.key, g_menu_key_name, sizeof is.key);
+    if (age && age++ < 30 && moving != 2 && !memcmp(&is, &was, sizeof is)) return;
+    menu_image im = { ui_layer_begin(w, h), w, h, 1 };
+    if (!im.px) { g_ui_inline = 1; ui_layer_hide(); return; }
+    draw_ui_into(&im);
+    ui_layer_end();
+    memcpy(&was, &is, sizeof was);
+    age = 1;
+}
 
 static void draw_overlay_into(menu_image *im) {
     menu_image img = *im;
@@ -425,11 +473,7 @@ static void draw_overlay_into(menu_image *im) {
     }
 #endif
     plugins_compose(&img);
-    if (!g_menu.hide_hud) ach_draw(&img);
-    notice_draw(&img);                                   /* notice.c: saves, keys, texture packs */
-    menu_draw(&g_menu, &img, framerate_game_fps(), g_menu_key_name);
-    jp_draw(&g_jp, &img);
-    cp_draw(&g_cp, &img);
+    if (g_ui_inline) draw_ui_into(&img);
     if (!g_cp.open && !g_jp.open && !g_menu.open) {
         const char *h;
         uint32_t rgb;
@@ -450,6 +494,13 @@ static void compose(void) {
     memcpy(g_rgba, g_frame, sizeof g_rgba);
     draw_overlay();
 }
+static void compose_shot(void) {   /* a test's picture: everything in it */
+    const int was = g_ui_inline;
+    g_ui_inline = 1;
+    compose();
+    g_ui_inline = was;
+}
+static void ui_window(void);       /* ui_compose for the window as it is now */
 
 static uint64_t g_quit_at;
 static int g_restart;
@@ -1065,7 +1116,7 @@ static int g_edit_armed;
 
 static int menu_edit_msg(UINT msg, WPARAM wp, LPARAM lp) {
     if (!menu_editing(&g_menu)) { g_edit_armed = 0; return 0; }
-    if (msg == WM_KEYDOWN && wp != g_menu_vk) {
+    if (msg == WM_KEYDOWN && wp != g_menu_vk && wp != VK_LBUTTON) {
         if (!(lp & (1 << 30))) g_edit_armed = 1;
         const int c = wp == VK_LEFT ? MENU_CH_LEFT : wp == VK_RIGHT ? MENU_CH_RIGHT : wp == VK_HOME ? MENU_CH_HOME
                     : wp == VK_END ? MENU_CH_END : wp == VK_DELETE ? MENU_CH_DELETE : 0;
@@ -1168,6 +1219,10 @@ static void game_msg(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
 #endif
         if (key_capture(wp, first)) return;
+        if (g_menu.open && (wp == VK_LBUTTON || wp == VK_RBUTTON)) {   /* in the menu the mouse is a mouse (its place: winq_mouse) */
+            menu_mouse(wp == VK_LBUTTON ? PTR_LEFT : PTR_RIGHT, (int)(lp & 0x3FFF), (int)(lp >> 14 & 0x3FFF));
+            return;
+        }
         if (g_menu.open && g_menu.pad_wait) {   /* CONTROLLER waits for a button: Esc cancels, no other key counts */
             if (first && wp == VK_ESCAPE) menu_pad_cancel(&g_menu);
             return;
@@ -1190,6 +1245,7 @@ static void game_msg(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         break;
 #ifdef _WIN32   /* (Linux sends no WM_SIZE: the SDL window is sized per frame) */
     case WM_SIZE: present_resized(); web_overlay_resize(); return;
+    case WM_MOUSEWHEEL: menu_mouse(GET_WHEEL_DELTA_WPARAM(wp) > 0 ? PTR_WHEEL_UP : PTR_WHEEL_DOWN, 0, 0); return;
 #endif
     case WM_CLOSE: return;
     }
@@ -1240,6 +1296,14 @@ static void winq_push(UINT msg, WPARAM wp, LPARAM lp) {
     }
     LeaveCriticalSection(&g_winq_lock);
 }
+
+/* A click's place in the window, in a key message's lParam: 14 bits each, clear of the bits a key message uses. */
+static LPARAM winq_mouse(LPARAM lp) {
+    const int x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+    return (LPARAM)(x < 0 ? 0 : x & 0x3FFF) | (LPARAM)(y < 0 ? 0 : y & 0x3FFF) << 14;
+}
+static volatile LONG g_mouse_moved;
+static volatile LPARAM g_mouse_place;
 
 #define WM_APP_MOUSECAP (WM_APP + 7)
 
@@ -1367,12 +1431,18 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                         : msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP ? VK_RBUTTON
                         : msg == WM_MBUTTONDOWN || msg == WM_MBUTTONUP ? VK_MBUTTON
                         : GET_XBUTTON_WPARAM(wp) == XBUTTON2 ? VK_XBUTTON2 : VK_XBUTTON1;
-        winq_push(down ? WM_KEYDOWN : WM_KEYUP, vk, 0);
+        winq_push(down ? WM_KEYDOWN : WM_KEYUP, vk, winq_mouse(lp));
         if (down && !g_mouse_held) mouse_hold_if_wanted(h);
         if (down) SetCapture(h);
         else if (!(GET_KEYSTATE_WPARAM(wp) & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2))) ReleaseCapture();
         return msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP ? TRUE : 0;
     }
+    case WM_MOUSEMOVE:                                   /* the last place is enough, however often it moves */
+        if (g_menu.open) { g_mouse_place = winq_mouse(lp); InterlockedExchange(&g_mouse_moved, 1); }
+        break;
+    case WM_MOUSEWHEEL:
+        if (g_menu.open && !g_menu.key_wait) { winq_push(WM_MOUSEWHEEL, wp, 0); return 0; }
+        break;
     case WM_SYSKEYDOWN:
         if (wp == VK_RETURN && (lp & (1 << 29))) { winq_push(msg, wp, lp); return 0; }
         break;
@@ -1513,6 +1583,7 @@ static int gl_window_show(int cw, int ch) {
         }
 #endif
         if (addr && gl_ge_show_scaled(addr, stride, (int)fmt, layer, SCREEN_W, SCREEN_H, x, y, w, h, cw, ch)) {
+            gl_draw_ui(x, y, w, h, ch);
             gl_ge_frame_mark();
             gl_platform_swap();
             return 0;
@@ -1522,6 +1593,7 @@ static int gl_window_show(int cw, int ch) {
     if (psp_ge_threaded()) { gl_show_mt(g_rgba, SCREEN_W, SCREEN_H, x, y, w, h, cw, ch, NULL, 0, 0, 0); return 0; }
 #endif
     if (gl_blit_frame(g_rgba, SCREEN_W, SCREEN_H, x, y, w, h, cw, ch) != 0) return -1;
+    gl_draw_ui(x, y, w, h, ch);
     gl_ge_frame_mark();
     gl_platform_swap();
     return 0;
@@ -1583,6 +1655,7 @@ static int window_show_now(void) {
 
 static void window_pump(void) {
     MSG m;
+    if (InterlockedExchange(&g_mouse_moved, 0)) menu_mouse(PTR_MOVE, (int)(g_mouse_place & 0x3FFF), (int)(g_mouse_place >> 14 & 0x3FFF));
     while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
     for (;;) {
         win_msg w;
@@ -1595,6 +1668,45 @@ static void window_pump(void) {
     }
 }
 #endif
+
+/* The game's picture in the window: its place and size in pixels. 0 when the window has none, or shows it with GDI. */
+static int picture_in_window(int *x, int *y, int *w, int *h) {
+    int cw = 0, ch = 0;
+#ifdef _WIN32
+    RECT rc;
+    if (!g_wnd || !GetClientRect(g_wnd, &rc)) return 0;
+    cw = rc.right; ch = rc.bottom;
+    if (cw <= 0 || ch <= 0) return 0;
+    if (!g_gl_window && present_active()) { present_fit_picture(cw, ch, SCREEN_W, SCREEN_H, x, y, w, h); return *w > 0 && *h > 0; }
+#else
+    if (win_sdl_size(&cw, &ch) != 0) return 0;
+#endif
+    present_fit(cw, ch, SCREEN_W, SCREEN_H, x, y, w, h);
+    return *w > 0 && *h > 0;
+}
+static void ui_window(void) {
+    int x, y, w = 0, h = 0;
+    int sharp = g_gl_window;
+#ifdef _WIN32
+    if (!sharp) sharp = present_ui();
+#endif
+    if (!picture_in_window(&x, &y, &w, &h) || !sharp) w = h = 0;
+    ui_compose(w, h);
+}
+
+/* The mouse in the settings menu: pointing picks a row, left click uses it, right click goes back, the wheel moves.
+ * cx, cy: in the window's pixels. */
+static void menu_mouse(int what, int cx, int cy) {
+    int x, y, w, h;
+    if (!g_menu.open || g_jp.open || g_cp.open || g_menu.key_wait || !picture_in_window(&x, &y, &w, &h)) return;
+    switch (what) {
+    case PTR_MOVE:       menu_hover(&g_menu, w, h, cx - x, cy - y); break;
+    case PTR_LEFT:       InterlockedOr(&g_menu_char_fx, menu_touch(&g_menu, w, h, cx - x, cy - y)); break;
+    case PTR_RIGHT:      g_host_latched |= MI_BACK; break;
+    case PTR_WHEEL_UP:   g_host_latched |= MI_UP; break;
+    case PTR_WHEEL_DOWN: g_host_latched |= MI_DOWN; break;
+    }
+}
 
 static int      g_headless;
 static double   g_seconds;
@@ -2452,8 +2564,8 @@ static void menu_step(void) {
             if (n > 0) {
                 const char *lines[CP_BODY_MAX];
                 for (int i = 0; i < n; i++) lines[i] = g_cp_lines[i];
-                cp_open(&g_cp, "THE HOST RUNS THESE PLUGINS", "JOIN", "ONLY YOUR PLUGINS THE HOST ALSO HAS STAY ON",
-                        "CANCEL", "DO NOT JOIN THIS ROOM");
+                cp_open(&g_cp, "The host runs these plugins", "Join", "Only your plugins the host also has stay on.",
+                        "Cancel", "Do not join this room.");
                 cp_set_body(&g_cp, lines, n);
                 g_cp_kind = CP_PLUGINS;
                 ctrl_commit();
@@ -3293,6 +3405,7 @@ static void on_vblank(void) {
     if (!g_headless && g_gl_window) {   /* Linux: the SDL window */
         if (have_frame) g_have_frame = 1;
         if (g_have_frame) {
+            ui_window();
             compose();
             if (gl_window_show_sdl() == 0) g_shown++;
         }
@@ -3305,6 +3418,7 @@ static void on_vblank(void) {
             win_sdl_title(title);
         }
 #endif
+        win_sdl_on_mouse(menu_mouse);
         if (win_sdl_pump(sdl_key) && !g_close_at) {   /* the close button: as Windows' WM_CLOSE */
             g_close_at = psp_sched_now_us() ? psp_sched_now_us() : 1;
             audio_set_master(0.0f);
@@ -3320,8 +3434,11 @@ static void on_vblank(void) {
 
             static uint32_t shown[SCREEN_W * SCREEN_H];
             static int shown_ok;
+            static unsigned shown_ui;
+            ui_window();
             compose();
-            if (!shown_ok || have_frame || g_ip_step || memcmp(shown, g_rgba, sizeof shown)) {
+            const unsigned ui_now = ui_layer_serial();
+            if (!shown_ok || ui_now != shown_ui || have_frame || g_ip_step || memcmp(shown, g_rgba, sizeof shown)) {
                 const int pic = g_renderer == REN_GL ? ip_pick(have_frame) : -1;
                 if (pic > 0) gl_ge_show_twin(pic);
                 if (window_show() != 0) gdi_paint();
@@ -3330,6 +3447,7 @@ static void on_vblank(void) {
                 if (pic >= 0) ip_note_show();
                 memcpy(shown, g_rgba, sizeof shown);
                 shown_ok = 1;
+                shown_ui = ui_now;
             }
         }
 #ifndef PSP2I_PROD
@@ -3347,7 +3465,7 @@ static void on_vblank(void) {
         const uint64_t at = g_shot_by_flip ? psp_display_flips() : vb;
         if (!g_overlay_shot[i] || g_overlay_shot[i] != at || !grab_frame()) continue;
         g_overlay_shot[i] = 0;
-        compose();
+        compose_shot();
         char path[700];
         snprintf(path, sizeof path, "%s/overlay_%06llu.ppm", g_capture_dir, (unsigned long long)at);
         FILE *f = fopen(path, "wb");

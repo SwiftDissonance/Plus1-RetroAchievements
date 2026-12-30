@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static int g_fail, g_run;
 #define CHECK(c) do { g_run++; if (!(c)) { g_fail++; fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -112,10 +113,11 @@ static void type(menu_state *m, const char *s) {
 
 /* PSP2I_MENU_SHOT=<folder>: the pages as pictures, to look at */
 static void shot(const menu_state *m, const char *name) {
-    static uint32_t px[480 * 272];
-    menu_image im = { px, 480, 272, 0 };
-    for (int i = 0; i < 480 * 272; i++) px[i] = 0xFF406080u;
-    ach_draw(&im);
+    enum { W = 960, H = 544 };
+    static uint32_t px[W * H];
+    menu_image im = { px, W, H, 0 };
+    for (int i = 0; i < W * H; i++) px[i] = 0xFF406080u;
+    ach_draw(&im, 1);
     menu_draw(m, &im, 60, "F1");
     const char *dir = getenv("PSP2I_MENU_SHOT");
     char path[600];
@@ -123,8 +125,8 @@ static void shot(const menu_state *m, const char *name) {
     snprintf(path, sizeof path, "%s/%s.ppm", dir, name);
     FILE *f = fopen(path, "wb");
     if (!f) return;
-    fprintf(f, "P6 480 272 255\n");
-    for (int i = 0; i < 480 * 272; i++) { fputc(px[i] >> 16 & 255, f); fputc(px[i] >> 8 & 255, f); fputc(px[i] & 255, f); }
+    fprintf(f, "P6 960 544 255\n");
+    for (int i = 0; i < W * H; i++) { fputc(px[i] >> 16 & 255, f); fputc(px[i] >> 8 & 255, f); fputc(px[i] & 255, f); }
     fclose(f);
 }
 
@@ -184,7 +186,7 @@ int main(void) {
     press(&m, MI_CONFIRM);
     frames(10); ach_to_menu(&m);
     CHECK(rl_ra_status() == RL_RA_ACTIVE);              /* the disc image's fingerprint was the right one */
-    CHECK(m.ra_in && !strcmp(m.ra_who, "Player") && !strcmp(m.ra_state, "0 OF 20 >"));
+    CHECK(m.ra_in && !strcmp(m.ra_who, "Player") && !strcmp(m.ra_state, "0 of 20"));
     CHECK(menu_is_hidden(&m, MENU_RA_USER) && menu_is_hidden(&m, MENU_RA_PASSWORD) && m.sel == MENU_RA_SIGN);
     CHECK(!strncmp(g_ua, "InfinityPlus1-RA/", 17) && g_ua[17] >= '0' && g_ua[17] <= '9');
     {
@@ -200,6 +202,13 @@ int main(void) {
     psp_write8(0x08800010u, 3);
     frames(5);
     CHECK(g_awards == 1 && g_last_award == 1 && g_hardcore == 0);
+    CHECK(ach_drawing(1) == 2 && ach_drawing(0) == 2);   /* the unlock slides in, HUD or not */
+    if (getenv("PSP2I_MENU_SHOT")) {
+        const clock_t t = clock();
+        while (clock() - t < CLOCKS_PER_SEC / 2) { }
+        const int open = m.open;
+        m.open = 0; shot(&m, "unlock"); m.open = open;
+    }
     psp_write8(0x08800010u, 0); frames(5);
     psp_write8(0x08800010u, 3); frames(5);
     CHECK(g_awards == 1);
@@ -208,7 +217,7 @@ int main(void) {
     ach_pause(ACH_PAUSE_PLUGINS);
     psp_write8(0x08800011u, 7);
     frames(10); ach_to_menu(&m);
-    CHECK(g_awards == 1 && !strcmp(m.ra_state, "PAUSED: PLUGIN ON >"));
+    CHECK(g_awards == 1 && !strcmp(m.ra_state, "Paused: plugin on"));
     ach_pause(ACH_PAUSE_NONE);
     frames(10);
     CHECK(g_awards == 1);
@@ -223,7 +232,7 @@ int main(void) {
 
     /* the list page */
     ach_to_menu(&m);
-    CHECK(!strcmp(m.ra_state, "3 OF 20 >"));
+    CHECK(!strcmp(m.ra_state, "3 of 20"));
     press(&m, MI_DOWN);
     CHECK(m.sel == MENU_RA_LIST);
     press(&m, MI_CONFIRM);
@@ -234,10 +243,35 @@ int main(void) {
     CHECK(!m.ra_row(-1, &r) && !m.ra_row(20, &r));
     shot(&m, "list");
     for (int i = 0; i < 19; i++) press(&m, MI_DOWN);
-    CHECK(m.sel == MENU_RA_FIRST + MENU_RA_ROWS - 1 && m.ra_first == 8);
+    CHECK(m.sel == MENU_RA_FIRST + MENU_RA_ROWS - 1 && m.ra_first == 20 - MENU_RA_ROWS);
     press(&m, MI_DOWN);
-    CHECK(m.sel == MENU_RA_LIST_BACK);
-    press(&m, MI_CONFIRM);
+    CHECK(m.sel == MENU_RA_FIRST && m.ra_first == 0);   /* round */
+    press(&m, MI_UP);
+    CHECK(m.sel == MENU_RA_FIRST + MENU_RA_ROWS - 1 && m.ra_first == 20 - MENU_RA_ROWS);
+    /* the tabs: all with the unlocked ones first, the unlocked ones, the locked ones */
+    m.sel = MENU_RA_FIRST; m.ra_first = 0;
+    for (int i = 0; i < 20; i++) CHECK(menu_ra_at(&m, i, &r) && (r.unlocked != 0) == (i < 3));
+    CHECK(!menu_ra_at(&m, 20, &r) && !menu_ra_at(&m, -1, &r));
+    CHECK(menu_ra_count(&m, RA_ALL) == 20 && menu_ra_count(&m, RA_UNLOCKED) == 3 && menu_ra_count(&m, RA_LOCKED) == 17);
+    press(&m, MI_RIGHT);
+    CHECK(m.ra_tab == RA_UNLOCKED && m.sel == MENU_RA_FIRST);
+    for (int i = 0; i < 3; i++) CHECK(menu_ra_at(&m, i, &r) && r.unlocked);
+    CHECK(!menu_ra_at(&m, 3, &r));
+    press(&m, MI_DOWN); press(&m, MI_DOWN);
+    CHECK(m.sel == MENU_RA_FIRST + 2);
+    press(&m, MI_DOWN);
+    CHECK(m.sel == MENU_RA_FIRST && m.ra_first == 0);
+    shot(&m, "list_unlocked");
+    press(&m, MI_RIGHT);
+    CHECK(m.ra_tab == RA_LOCKED);
+    for (int i = 0; i < 17; i++) CHECK(menu_ra_at(&m, i, &r) && !r.unlocked);
+    press(&m, MI_RIGHT);
+    CHECK(m.ra_tab == RA_ALL);
+    press(&m, MI_LEFT);
+    CHECK(m.ra_tab == RA_LOCKED);
+    menu_touch(&m, 480, 272, (int)(MENU_RIGHT_X + 6 + MENU_TAB_W + 10), (int)MENU_TABS_Y + 5);
+    CHECK(m.ra_tab == RA_UNLOCKED && m.page == MENU_PAGE_RA_LIST);
+    press(&m, MI_BACK);
     CHECK(m.page == MENU_PAGE_RA && m.sel == MENU_RA_LIST);
 
     /* started without a connection: the sign-in is kept, and the page says so */
@@ -245,11 +279,11 @@ int main(void) {
     g_offline = 1;
     ach_init(".", ISO, NULL);
     frames(10); ach_to_menu(&m);
-    CHECK(rl_ra_status() == RL_RA_SIGNED_OUT && !m.ra_in && !strcmp(m.ra_who, "SAVED; NO CONNECTION YET"));
+    CHECK(rl_ra_status() == RL_RA_SIGNED_OUT && !m.ra_in && !strcmp(m.ra_who, "Saved; no connection yet"));
     while (m.sel != MENU_RA_SIGN) press(&m, MI_UP);
     m.ra_user[0] = '\0';
     press(&m, MI_CONFIRM); frames(3); ach_to_menu(&m);    /* nothing typed: nothing changes */
-    CHECK(!strcmp(m.ra_who, "SAVED; NO CONNECTION YET"));
+    CHECK(!strcmp(m.ra_who, "Saved; no connection yet"));
     shot(&m, "offline");
     g_offline = 0;
 

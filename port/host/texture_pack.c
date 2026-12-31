@@ -743,6 +743,12 @@ void tpack_drawn(int id, uint64_t frame) {
     }
 }
 
+void tpack_forget(int id) {
+    if (id < 0 || id >= g_nimg) return;
+    S.gpu_bytes -= g_img[id].gpu_bytes;
+    g_img[id].gpu_bytes = 0;
+}
+
 int tpack_evict(uint64_t frame) {
     if (S.gpu_bytes <= g_gpu_budget) return -1;
     int v = -1;

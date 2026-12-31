@@ -1,6 +1,10 @@
 /* The drawing kit of the port's own windows (ui.h). MIT License (see LICENSE at the repository root). */
 #include "ui.h"
 
+#include "icons.h"
+#include "key_bind.h"
+#include "winkeys.h"
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -312,27 +316,41 @@ int ui_wrap(int font, float size, float max, const char *s, const char **next) {
 
 /* ---- buttons -------------------------------------------------------------- */
 
-float ui_button(const ui *u, float x, float y, const char *name) {
-    const float r = 4.6f, cx = x + r, cy = y + 3.4f;
-    const int k = !strcmp(name, "CIRCLE") ? 1 : !strcmp(name, "CROSS") ? 2 : !strcmp(name, "TRIANGLE") ? 3 : !strcmp(name, "SQUARE") ? 4 : 0;
-    if (!k) {
-        const float w = ui_width(UI_BOLD, 7.0f, name) + 6.0f;
-        ui_round(u, x, cy - r, w < 2 * r ? 2 * r : w, 2 * r, 2.2f, 0xFF24517Eu, 0xFF122F54u, UI_EDGE, 0.6f);
-        ui_text_mid(u, UI_BOLD, 7.0f, x + (w < 2 * r ? 2 * r : w) / 2, cy - 7.0f * FONT_CAP / 2, name, UI_WHITE);
-        return w < 2 * r ? 2 * r : w;
+static int g_kind, g_swap;
+void ui_buttons(int kind, int swap) { g_kind = kind; g_swap = swap; }
+int  ui_buttons_kind(void) { return g_kind; }
+
+#define ICON_W 11.0f    /* what shows of an icon; around it is a sixth more */
+
+static const char *button_name(int kind, int in, char *out, size_t cap) {
+    if (kind != IC_KEYS) return icon_pad_name(kind, in);
+    key_name((unsigned)in, out, cap);
+    return out;
+}
+float ui_button_width(int kind, int in) {
+    char n[24];
+    if (kind == IC_KEYS ? icon_of_key((unsigned)in, 1) : icon_of_pad(kind, in)) return ICON_W;
+    const float w = ui_width(UI_BOLD, 7.0f, button_name(kind, in, n, sizeof n)) + 6.0f;
+    return w < 9.2f ? 9.2f : w;
+}
+
+float ui_button(const ui *u, float x, float y, int kind, int in) {
+    const float w = ui_button_width(kind, in), cy = y + 3.4f;
+    const uint32_t *px = icon_picture(kind == IC_KEYS ? icon_of_key((unsigned)in, 1) : icon_of_pad(kind, in));
+    if (!px) {
+        char n[24];
+        ui_round(u, x, cy - 4.6f, w, 9.2f, 2.2f, 0xFF24517Eu, 0xFF122F54u, UI_EDGE, 0.6f);
+        ui_text_mid(u, UI_BOLD, 7.0f, x + w / 2, cy - 7.0f * FONT_CAP / 2, button_name(kind, in, n, sizeof n), UI_WHITE);
+        return w;
     }
-    ui_round(u, cx - r, cy - r, 2 * r, 2 * r, r, 0xFF173A66u, 0xFF0B2144u, UI_WHITE, 0.7f);
-    if (k == 1) ui_ring(u, cx, cy, 2.4f, 0.9f, 0xFFFF8078u);
-    else if (k == 2) {
-        ui_line(u, cx - 1.8f, cy - 1.8f, cx + 1.8f, cy + 1.8f, 0.95f, 0xFF8FC4FFu);
-        ui_line(u, cx - 1.8f, cy + 1.8f, cx + 1.8f, cy - 1.8f, 0.95f, 0xFF8FC4FFu);
-    } else if (k == 3) {
-        const float a = 2.5f, b = 2.2f, d = 1.4f;
-        ui_line(u, cx, cy - a, cx + b, cy + d, 0.8f, 0xFF6BE0A8u);
-        ui_line(u, cx + b, cy + d, cx - b, cy + d, 0.8f, 0xFF6BE0A8u);
-        ui_line(u, cx - b, cy + d, cx, cy - a, 0.8f, 0xFF6BE0A8u);
-    } else ui_box(u, cx - 2.0f, cy - 2.0f, 4.0f, 4.0f, 0, 0, 0, 0, 0, 0, 0xFFF2A0D8u, 0.8f);
-    return 2 * r;
+    menu_image *im = u->im;
+    const float n = ICON_W * u->s * 4.0f / 3.0f, x0 = (x + ICON_W / 2) * u->s - n / 2, y0 = cy * u->s - n / 2, k = ICON_SIZE / n;
+    for (int j = (int)y0 < 0 ? 0 : (int)y0; j < (int)(y0 + n) + 1 && j < im->h; j++)
+        for (int i = (int)x0 < 0 ? 0 : (int)x0; i < (int)(x0 + n) + 1 && i < im->w; i++) {
+            const uint32_t c = icon_sample(px, ((float)i + 0.5f - x0) * k, ((float)j + 0.5f - y0) * k, k);
+            if (c >> 24) over(im->px + (size_t)j * (size_t)im->w + i, c, 256, im->layer);
+        }
+    return w;
 }
 
 void ui_badge(const ui *u, float cx, float cy, float r, int got) {
@@ -353,11 +371,10 @@ void ui_badge(const ui *u, float cx, float cy, float r, int got) {
 }
 
 void ui_prompts(const ui *u, float x, float y) {
-    x += ui_button(u, x, y, "CIRCLE") + 2.0f;
-    x += ui_text(u, UI_BOLD, 7.0f, x, y + 1.0f, "/ ENTER", 0xFFC9DDF2u) + 3.0f;
+    const int keys = g_kind == IC_KEYS;
+    x += ui_button(u, x, y, g_kind, keys ? VK_RETURN : g_swap ? PADI_CROSS : PADI_CIRCLE) + 2.5f;
     x += ui_text(u, UI_REGULAR, 7.6f, x, y + 0.8f, "Accept", UI_TEXT) + 10.0f;
-    x += ui_button(u, x, y, "CROSS") + 2.0f;
-    x += ui_text(u, UI_BOLD, 7.0f, x, y + 1.0f, "/ ESC", 0xFFC9DDF2u) + 3.0f;
+    x += ui_button(u, x, y, g_kind, keys ? VK_ESCAPE : g_swap ? PADI_CIRCLE : PADI_CROSS) + 2.5f;
     ui_text(u, UI_REGULAR, 7.6f, x, y + 0.8f, "Back", UI_TEXT);
 }
 

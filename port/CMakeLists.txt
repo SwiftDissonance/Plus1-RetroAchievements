@@ -59,6 +59,8 @@ add_executable(psp2i
     host/menu.c
     host/menu_draw.c
     host/ui.c
+    host/icons.c
+    third_party/kenney/button_icons.c
     host/ui_layer.c
     third_party/mplus/mplus_rounded.c
     host/menu_font.c
@@ -290,7 +292,8 @@ foreach(d ${PSP2I_LICENSE_DIRS})
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/recomp_achievements/LICENSE ${d}/RecompAchievements-LICENSE.txt
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/recomp_achievements/third_party/rcheevos/LICENSE ${d}/rcheevos-LICENSE.txt
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/recomp_achievements/third_party/cjson/LICENSE ${d}/cJSON-LICENSE.txt
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/mplus/OFL.txt ${d}/MPLUS-Rounded-OFL.txt)
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/mplus/OFL.txt ${d}/MPLUS-Rounded-OFL.txt
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/kenney/LICENSE.txt ${d}/Kenney-Input-Prompts-LICENSE.txt)
     if(PSP2I_WASM_PLUGINS)
         list(APPEND PSP2I_LICENSE_CMDS
             COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/third_party/wamr/LICENSE ${d}/WAMR-LICENSE.txt
@@ -330,7 +333,7 @@ if(PSP2I_PROD AND TARGET psp2i_atrac)
     add_dependencies(psp2i_licenses psp2i_atrac_source)   # the DLL's licences and its source zip are made first
 endif()
 
-add_executable(test_menu tests/test_menu.c host/menu.c host/menu_draw.c host/ui.c third_party/mplus/mplus_rounded.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c host/online/oc_saved.c host/online/oc_ini.c)
+add_executable(test_menu tests/test_menu.c host/menu.c host/menu_draw.c host/ui.c third_party/mplus/mplus_rounded.c host/icons.c third_party/kenney/button_icons.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c host/online/oc_saved.c host/online/oc_ini.c)
 target_include_directories(test_menu PRIVATE host host/online)
 target_link_libraries(test_menu PRIVATE psprecomp psp2i_net)   # psp2i_net: proto.h (oc_saved.c's "auto")
 add_test(NAME test_menu COMMAND test_menu)
@@ -400,7 +403,7 @@ target_sources(psp2i PRIVATE host/prompts.c)
 target_sources(psp2i PRIVATE host/text_fix.c)
 # TEXTURE SCALING (host/texscale.c; Direct3D 11)
 target_sources(psp2i PRIVATE host/texscale.c)
-add_executable(test_saves_import tests/test_saves_import.c host/saves.c host/notice.c host/menu.c host/menu_draw.c host/ui.c third_party/mplus/mplus_rounded.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c)
+add_executable(test_saves_import tests/test_saves_import.c host/saves.c host/notice.c host/menu.c host/menu_draw.c host/ui.c third_party/mplus/mplus_rounded.c host/icons.c third_party/kenney/button_icons.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c)
 target_compile_definitions(test_saves_import PRIVATE PSP2I_SAVES_TEST)
 target_include_directories(test_saves_import PRIVATE host)
 target_link_libraries(test_saves_import PRIVATE psprecomp)
@@ -423,7 +426,7 @@ else()   # Linux: the same link on POSIX sockets and threads (host/adhoc_link_po
     target_include_directories(adhoc_peer PRIVATE host)
     target_link_libraries(adhoc_peer PRIVATE psprecomp psp2i_net Threads::Threads)
 endif()
-add_executable(test_achievements tests/test_achievements.c host/achievements.c host/badges.c host/notice.c host/menu.c host/menu_draw.c host/ui.c third_party/mplus/mplus_rounded.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c)   # RetroAchievements against a pretend server
+add_executable(test_achievements tests/test_achievements.c host/achievements.c host/badges.c host/notice.c host/menu.c host/menu_draw.c host/ui.c third_party/mplus/mplus_rounded.c host/icons.c third_party/kenney/button_icons.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c)   # RetroAchievements against a pretend server
 target_include_directories(test_achievements PRIVATE host ${PLUS1_VERSION_DIR})
 target_link_libraries(test_achievements PRIVATE psprecomp psp2i_ra)
 add_test(NAME test_achievements COMMAND test_achievements)
@@ -472,6 +475,10 @@ add_executable(test_bubble_size tests/test_bubble_size.c host/bubble_size.c host
 target_include_directories(test_bubble_size PRIVATE host)
 target_link_libraries(test_bubble_size PRIVATE psprecomp)
 add_test(NAME test_bubble_size COMMAND test_bubble_size)
+add_executable(test_prompts tests/test_prompts.c host/prompts.c host/icons.c third_party/kenney/button_icons.c host/menu.c host/key_bind.c host/pad_bind.c host/menu_font.c host/framerate.c host/camera.c)   # button prompts
+target_include_directories(test_prompts PRIVATE host)
+target_link_libraries(test_prompts PRIVATE psprecomp)
+add_test(NAME test_prompts COMMAND test_prompts)
 add_executable(test_hud_size tests/test_hud_size.c host/hud_size.c host/bubble_size.c host/small_text.c)   # a smaller HUD
 target_include_directories(test_hud_size PRIVATE host)
 target_link_libraries(test_hud_size PRIVATE psprecomp)
@@ -481,7 +488,7 @@ target_include_directories(test_crash_memory PRIVATE host)
 target_link_libraries(test_crash_memory PRIVATE psprecomp)
 add_test(NAME test_crash_memory COMMAND test_crash_memory)
 if(WIN32)   # the snapshot key (STATUS 6aa): the Direct3D 11 renderer on the GPU, fed by the GE
-    add_executable(test_d3d_snapshot tests/test_d3d_snapshot.c host/d3d11.c host/texture_pack.c host/texscale.c host/prompts.c)
+    add_executable(test_d3d_snapshot tests/test_d3d_snapshot.c host/d3d11.c host/texture_pack.c host/texscale.c host/prompts.c host/icons.c host/pad_bind.c third_party/kenney/button_icons.c)
     target_compile_definitions(test_d3d_snapshot PRIVATE PSP2I_SNAPSHOT_TEST)
     target_include_directories(test_d3d_snapshot PRIVATE host)
     if(MSVC)
@@ -490,7 +497,7 @@ if(WIN32)   # the snapshot key (STATUS 6aa): the Direct3D 11 renderer on the GPU
         target_link_libraries(test_d3d_snapshot PRIVATE psprecomp user32 d3d11 d3dcompiler_47 dxguid)
     endif()
     add_test(NAME test_d3d_snapshot COMMAND test_d3d_snapshot)
-    add_executable(test_depth_ties tests/test_depth_ties.c host/d3d11.c host/texture_pack.c host/texscale.c host/prompts.c)   # text on a speech bubble
+    add_executable(test_depth_ties tests/test_depth_ties.c host/d3d11.c host/texture_pack.c host/texscale.c host/prompts.c host/icons.c host/pad_bind.c third_party/kenney/button_icons.c)   # text on a speech bubble
     target_include_directories(test_depth_ties PRIVATE host)
     if(MSVC)
         target_link_libraries(test_depth_ties PRIVATE psprecomp user32 d3d11 d3dcompiler dxguid)
@@ -498,14 +505,14 @@ if(WIN32)   # the snapshot key (STATUS 6aa): the Direct3D 11 renderer on the GPU
         target_link_libraries(test_depth_ties PRIVATE psprecomp user32 d3d11 d3dcompiler_47 dxguid)
     endif()
     add_test(NAME test_depth_ties COMMAND test_depth_ties)
-    add_executable(test_depth_ties_gl tests/test_depth_ties.c host/gl_ge.c host/gl_load.c host/gl_wgl.c host/texture_pack.c host/texscale.c host/prompts.c)   # the same in OpenGL
+    add_executable(test_depth_ties_gl tests/test_depth_ties.c host/gl_ge.c host/gl_load.c host/gl_wgl.c host/ui_layer.c host/texture_pack.c host/texscale.c host/prompts.c host/icons.c host/pad_bind.c third_party/kenney/button_icons.c)   # the same in OpenGL
     target_compile_definitions(test_depth_ties_gl PRIVATE DEPTH_TIES_GL)
     target_include_directories(test_depth_ties_gl PRIVATE host)
     target_link_libraries(test_depth_ties_gl PRIVATE psprecomp user32 gdi32)
     add_test(NAME test_depth_ties_gl COMMAND test_depth_ties_gl)
 endif()
 if(NOT WIN32)   # Linux: libm and threads, as the game (psprecomp's math, the texture loader's threads)
-    foreach(t test_menu test_achievements test_saves_import test_texture_pack test_save_list test_list_page test_effect_limit test_bubble_size test_hud_size test_crash_memory)
+    foreach(t test_menu test_achievements test_saves_import test_texture_pack test_save_list test_list_page test_effect_limit test_bubble_size test_prompts test_hud_size test_crash_memory)
         target_link_libraries(${t} PRIVATE Threads::Threads m)
     endforeach()
 endif()
@@ -534,7 +541,7 @@ if(PSP2I_ZIG_KIT)
         set(_kit_solibs "$<TARGET_FILE:psp2i_atrac>")
         # path>name, as the licenses/ folder names them (psp2i_licenses below; SDL3; psp2i_atrac's own)
         set(_s ${CMAKE_CURRENT_SOURCE_DIR})
-        set(_kit_licenses "${_s}/../LICENSE>PSP2I_Recomp-LICENSE.txt|${PSPRECOMP_DIR}/LICENSE>psprecomp-LICENSE.txt|${PSPRECOMP_DIR}/THIRD_PARTY.txt>psprecomp-THIRD_PARTY.txt|${_s}/third_party/xbr/LICENSE>xBR-Hyllian-LICENSE.txt|${_s}/../net/enet/LICENSE>ENet-LICENSE.txt|${_s}/third_party/xxhash/LICENSE>xxHash-LICENSE.txt|${_s}/third_party/stb/LICENSE>stb-LICENSE.txt|${_s}/third_party/recomp_achievements/LICENSE>RecompAchievements-LICENSE.txt|${_s}/third_party/recomp_achievements/third_party/rcheevos/LICENSE>rcheevos-LICENSE.txt|${_s}/third_party/recomp_achievements/third_party/cjson/LICENSE>cJSON-LICENSE.txt|${_s}/third_party/mplus/OFL.txt>MPLUS-Rounded-OFL.txt|$<TARGET_FILE_DIR:psp2i_atrac>/licenses>")
+        set(_kit_licenses "${_s}/../LICENSE>PSP2I_Recomp-LICENSE.txt|${PSPRECOMP_DIR}/LICENSE>psprecomp-LICENSE.txt|${PSPRECOMP_DIR}/THIRD_PARTY.txt>psprecomp-THIRD_PARTY.txt|${_s}/third_party/xbr/LICENSE>xBR-Hyllian-LICENSE.txt|${_s}/../net/enet/LICENSE>ENet-LICENSE.txt|${_s}/third_party/xxhash/LICENSE>xxHash-LICENSE.txt|${_s}/third_party/stb/LICENSE>stb-LICENSE.txt|${_s}/third_party/recomp_achievements/LICENSE>RecompAchievements-LICENSE.txt|${_s}/third_party/recomp_achievements/third_party/rcheevos/LICENSE>rcheevos-LICENSE.txt|${_s}/third_party/recomp_achievements/third_party/cjson/LICENSE>cJSON-LICENSE.txt|${_s}/third_party/mplus/OFL.txt>MPLUS-Rounded-OFL.txt|${_s}/third_party/kenney/LICENSE.txt>Kenney-Input-Prompts-LICENSE.txt|$<TARGET_FILE_DIR:psp2i_atrac>/licenses>")
         if(PSP2I_WASM_PLUGINS)
             string(APPEND _kit_licenses "|${_s}/third_party/wamr/LICENSE>WAMR-LICENSE.txt|${_s}/third_party/wamr/core/iwasm/libraries/libc-wasi/sandboxed-system-primitives/src/LICENSE>WAMR-WASI-LICENSE.txt")
         endif()

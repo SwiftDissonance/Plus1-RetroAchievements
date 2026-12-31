@@ -1,6 +1,7 @@
 
 
 #include "input_sdl.h"
+#include "icons.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -46,6 +47,8 @@ static struct {
     bool            (*GamepadConnected)(SDL_Gamepad *);
     const char     *(*GetGamepadName)(SDL_Gamepad *);
     int             (*GetGamepadType)(SDL_Gamepad *);
+    uint16_t        (*GetGamepadVendor)(SDL_Gamepad *);
+    uint16_t        (*GetGamepadProduct)(SDL_Gamepad *);
     bool            (*GetGamepadButton)(SDL_Gamepad *, int);
     int16_t         (*GetGamepadAxis)(SDL_Gamepad *, int);
     SDL_Joystick   *(*OpenJoystick)(SDL_JoystickID);
@@ -146,6 +149,8 @@ static int load(void) {
     GET(GamepadConnected, "SDL_GamepadConnected");
     GET(GetGamepadName, "SDL_GetGamepadName");
     *(FARPROC *)&S.GetGamepadType = GetProcAddress(g_dll, "SDL_GetGamepadType");
+    *(FARPROC *)&S.GetGamepadVendor = GetProcAddress(g_dll, "SDL_GetGamepadVendor");
+    *(FARPROC *)&S.GetGamepadProduct = GetProcAddress(g_dll, "SDL_GetGamepadProduct");
     GET(GetGamepadButton, "SDL_GetGamepadButton");
     GET(GetGamepadAxis, "SDL_GetGamepadAxis");
     GET(OpenJoystick, "SDL_OpenJoystick"); GET(CloseJoystick, "SDL_CloseJoystick");
@@ -427,7 +432,8 @@ void input_sdl_shutdown(void) {
 static pad_binds g_binds;
 static int       g_binds_set;
 static uint32_t  g_held, g_own, g_held_back;
-static SDL_JoystickID g_used;                /* the device last used (input_sdl_ps_names) */
+static SDL_JoystickID g_used;                /* the device last used (input_sdl_kind) */
+static int       g_used_now;
 static uint8_t  g_rs_x = 128, g_rs_y = 128;
 
 void     input_sdl_set_binds(const pad_binds *b) { g_binds = *b; g_binds_set = 1; }
@@ -468,9 +474,12 @@ static uint32_t swap_oc(uint32_t bits) {
     return g_swap_oc && ((bits & P_CIRCLE) != 0) != ((bits & P_CROSS) != 0) ? bits ^ (P_CIRCLE | P_CROSS) : bits;
 }
 
+static int rs_far(SDL_Gamepad *p) { return abs((int)S.GetGamepadAxis(p, GA_RIGHTX)) + abs((int)S.GetGamepadAxis(p, GA_RIGHTY)) > 16384; }
+
 int input_sdl_poll(uint32_t *buttons, uint8_t *ax, uint8_t *ay) {
     *buttons = 0; *ax = 128; *ay = 128;
     g_held = g_own = 0;
+    g_used_now = 0;
     g_rs_x = g_rs_y = 128;
     if (!g_active) return 0;
     int rs_best = 0;
@@ -532,6 +541,7 @@ int input_sdl_poll(uint32_t *buttons, uint8_t *ax, uint8_t *ay) {
         }
         deadzone(&x, &y);
         if (mine || x != 0.0f || y != 0.0f) g_used = d->id;
+        if (mine || x * x + y * y > 0.25f || (d->pad && rs_far(d->pad))) g_used_now = 1;
         if (!d->seen && (mine || x != 0.0f || y != 0.0f)) {   /* which controller this copy hears */
             d->seen = 1;
             fprintf(stderr, "input: first input from %s %u (buttons 0x%04X, stick %.2f,%.2f)\n",
@@ -576,13 +586,27 @@ void input_sdl_hold_back(uint32_t inputs) { (void)inputs; }
 void input_sdl_right_stick(uint8_t *x, uint8_t *y) { *x = *y = 128; }
 #endif
 
-int input_sdl_ps_names(void) {
+int input_sdl_used_now(void) { return g_used_now; }
+
+int input_sdl_kind(void) {
     device *use = NULL;
-    for (int i = 0; i < g_ndev; i++)
-        if (g_dev[i].pad && (!use || g_dev[i].id == g_used)) use = &g_dev[i];
-    if (!use || !S.GetGamepadType) return 0;
-    const int t = S.GetGamepadType(use->pad);
-    return t >= 4 && t <= 6;    /* ps3, ps4, ps5 */
+    for (int i = 0; i < g_ndev; i++) if (!use || g_dev[i].id == g_used) use = &g_dev[i];
+    if (!use) return -1;
+    const char *deck = getenv("SteamDeck");                 /* Steam sets it there; its controller says it is an Xbox one */
+    if (deck && deck[0] == '1' && g_ndev == 1) return IC_DECK;
+    if (!use->pad || !S.GetGamepadType) return IC_XBOX;
+    if (S.GetGamepadVendor && S.GetGamepadProduct && S.GetGamepadVendor(use->pad) == 0x28DE) {
+        const uint16_t p = S.GetGamepadProduct(use->pad);
+        if (p != 0x11FF) return IC_DECK;                    /* Valve's own; 11FF: Steam's stand-in for any controller */
+    }
+    switch (S.GetGamepadType(use->pad)) {
+    case 2:  return IC_XBOX360;
+    case 4:  return IC_PS3;
+    case 5:  return IC_PS4;
+    case 6:  return IC_PS5;
+    case 7: case 8: case 9: case 10: return IC_SWITCH;      /* Pro Controller, Joy-Cons */
+    default: return IC_XBOX;
+    }
 }
 
 int input_sdl_controller(char *name, uint32_t cap) {

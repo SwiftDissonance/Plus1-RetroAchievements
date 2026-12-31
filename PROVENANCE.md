@@ -22,6 +22,7 @@ Every part of ∞+1, who made it, and its licence. The licence texts are next to
 | `port/third_party/recomp_achievements/third_party/rcheevos/` | [rcheevos](https://github.com/RetroAchievements/rcheevos) (commit `eea6461`) | RetroAchievements | MIT |
 | `port/third_party/recomp_achievements/third_party/cjson/` | [cJSON](https://github.com/DaveGamble/cJSON) | Dave Gamble and contributors | MIT |
 | `port/third_party/mplus/` | [M PLUS Rounded 1c](https://github.com/coz-m/MPLUS_FONTS), cut down to Latin letters: the settings menu's font | The M+ FONTS Project Authors | SIL Open Font License 1.1 |
+| `port/third_party/kenney/` | some button and key icons of [Input Prompts](https://kenney.nl/assets/input-prompts) 1.5, packed into a C file by `tools/make_button_icons.py` | Kenney (www.kenney.nl) | CC0 1.0 |
 | `port/host/ui.c`, `ui_layer.c`, `menu_draw.c` | the settings menu's look: shapes drawn by this code, in the style of the game's windows, with nothing taken from the game | this fork | MIT |
 | `port/host/achievements.c`, `badges.c`, `port/cmake/retroachievements/` | RetroAchievements in the game, and its settings pages | this fork | MIT |
 

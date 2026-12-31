@@ -1,7 +1,9 @@
 An unofficial fork of [∞+1](https://gitlab.com/rolandhazoto/Plus1) with RetroAchievements and a new settings menu.
 
 ## New in this version
-- The game can update itself: it tells you when a new version is out, and installs it from F1 > Updates
+- Button prompts follow what you play with: Xbox, PlayStation, Nintendo, Steam Deck, or keyboard and mouse, switching as you pick one up
+- They change in the settings menu and in the game itself, with art by Kenney
+- To always show the same buttons, use F1 > Controls > Button prompts
 
 ## Installing
 Download `InfinityPlus1_Setup.exe` below and run it. Choose your own disc image, or your existing install folder to update it by hand: your saves and settings are kept. No game files are included.

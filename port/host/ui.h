@@ -56,9 +56,12 @@ void  ui_text_cut(const ui *u, int font, float size, float x, float y, float max
  * rest's start, or the end. */
 int   ui_wrap(int font, float size, float max, const char *s, const char **next);
 
-/* A button of the controller by its name (pad_input_name): the PlayStation's symbols, else the name in a
- * cap. Returns its width. */
-float ui_button(const ui *u, float x, float y, const char *name);
+/* What is in the player's hands (icons.h's IC_*) and whether CIRCLE/CROSS is swapped: the prompts below show it. */
+void ui_buttons(int kind, int swap);
+int  ui_buttons_kind(void);
+/* A button's picture, else its name in a cap: `in` is a controller's input (PADI_*), or with IC_KEYS a virtual key. Returns its width. */
+float ui_button(const ui *u, float x, float y, int kind, int in);
+float ui_button_width(int kind, int in);
 
 /* An achievement's sign, r to each side: a cup (unlocked) or a lock. */
 void ui_badge(const ui *u, float cx, float cy, float r, int got);

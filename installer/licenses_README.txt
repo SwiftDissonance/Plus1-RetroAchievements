@@ -9,7 +9,8 @@ Which licence covers which file (the texts are in this folder)
     WAMR-WASI-LICENSE.txt); for RetroAchievements, the RecompAchievements SDK
     (RecompAchievements-LICENSE.txt), rcheevos (MIT, rcheevos-LICENSE.txt) and cJSON (MIT,
     cJSON-LICENSE.txt); the settings menu's letters, M PLUS Rounded 1c (SIL Open Font License
-    1.1, MPLUS-Rounded-OFL.txt).
+    1.1, MPLUS-Rounded-OFL.txt); button and key icons by Kenney (CC0,
+    Kenney-Input-Prompts-LICENSE.txt).
     Windows only: webview (MIT, webview-LICENSE.txt) and Microsoft's WebView2.h (BSD-style,
     WebView2-LICENSE.txt) for "open website", whose page Windows' own Edge WebView2 draws.
 

@@ -243,7 +243,12 @@ static int find_one(const open_font *f, uint32_t code, psp_pgf_glyph *g) {
 static int g_prompt_swap;
 void psp_font_set_prompt_swap(int on) { g_prompt_swap = on != 0; }
 
+static psp_font_icon_fn g_icons;
+void psp_font_set_icons(psp_font_icon_fn fn) { g_icons = fn; }
+
 static int find_glyph(const open_font *f, uint32_t code, psp_pgf_glyph *g, uint32_t *found) {
+    const uint32_t as = g_icons ? g_icons(code, NULL, 0, 0) : 0;
+    if (as && find_one(f, as, g) == 0) { *found = code; return 0; }
     if (g_prompt_swap) code = code == 0x00D7u ? 0x25CBu : code == 0x25CBu ? 0x00D7u : code;
     *found = code;
     if (find_one(f, code, g) == 0) return 0;
@@ -255,6 +260,7 @@ static uint8_t *glyph_pixels(const open_font *f, uint32_t code, const psp_pgf_gl
     const size_t n = (size_t)g->w * (size_t)g->h;
     uint8_t *px = (uint8_t *)calloc(n, 1);
     if (!px) return NULL;
+    if (g_icons && g_icons(code, px, g->w, g->h)) return px;
     if (g_host) {
         psp_pgf_glyph again = *g;
         if (g_host(code, &again, px, n) != 0 || again.w != g->w || again.h != g->h) { free(px); return NULL; }

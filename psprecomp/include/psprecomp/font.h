@@ -40,6 +40,10 @@ void psp_font_set_host(psp_font_host_fn fn);
 /* Circle (U+25CB) and Cross (U+00D7) in the game's text drawn as each other
  * (the host's CIRCLE/CROSS swap, so its button prompts match the buttons). */
 void psp_font_set_prompt_swap(int on);
+/* Letters of the host's own (private codes): returns the letter whose measures such a code has, 0 when it is none.
+ * With px: also its picture, w x h, 0 to 15 each. */
+typedef uint32_t (*psp_font_icon_fn)(uint32_t code, uint8_t *px, int w, int h);
+void psp_font_set_icons(psp_font_icon_fn fn);
 
 #ifdef __cplusplus
 }

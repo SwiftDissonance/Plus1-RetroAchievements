@@ -1,5 +1,6 @@
 
 #include "menu.h"
+#include "icons.h"
 #include "update.h"
 
 #include <stdio.h>
@@ -528,6 +529,7 @@ static int change(menu_state *m, int dir) {
         m->en_voices = !m->en_voices;
         return MFX_VOICES;
     case MENU_SWAP_OC:     m->swap_oc = !m->swap_oc; return MFX_SWAP_OC;
+    case MENU_PROMPTS:     m->prompts = (m->prompts + (dir < 0 ? PROMPTS_N - 1 : 1)) % PROMPTS_N; return MFX_SWAP_OC;
     case MENU_RS_ON:       m->rs_on = !m->rs_on; return MFX_RS_ON;
     case MENU_MOUSE_CAM:   m->mouse_cam = !m->mouse_cam; return MFX_MOUSE_CAM;
     case MENU_PC_TYPING:   m->pc_typing = !m->pc_typing; return MFX_MOUSE_CAM;   /* MFX_MOUSE_CAM: a CONTROLS toggle (no bit is free) */
@@ -943,6 +945,23 @@ int menu_slider(const menu_state *m, int item, float *at) {
     return 1;
 }
 
+static const char *const PROMPTS[PROMPTS_N] = { "auto", "xbox", "playstation", "nintendo", "steamdeck", "keyboard" };
+const char *menu_prompts_key(int p) { return PROMPTS[p < 0 || p >= PROMPTS_N ? 0 : p]; }
+int menu_prompts_parse(const char *s) {
+    for (int i = 1; i < PROMPTS_N; i++) if (!strncmp(s, PROMPTS[i], strlen(PROMPTS[i]))) return i;
+    return PROMPTS_AUTO;
+}
+int menu_prompts_kind(int p, int in_use) {
+    switch (p) {
+    case PROMPTS_XBOX:   return in_use == IC_XBOX360 ? IC_XBOX360 : IC_XBOX;
+    case PROMPTS_PS:     return IC_IS_PS(in_use) ? in_use : IC_PS5;
+    case PROMPTS_SWITCH: return IC_SWITCH;
+    case PROMPTS_DECK:   return IC_DECK;
+    case PROMPTS_KEYS:   return IC_KEYS;
+    default:             return in_use;
+    }
+}
+
 int menu_kind(const menu_state *m, int item) {
     if (menu_slider(m, item, NULL)) return MK_SLIDER;
     if (is_binding(item) || is_pad_row(item)) return MK_INPUTS;
@@ -957,7 +976,7 @@ int menu_kind(const menu_state *m, int item) {
     case MENU_EN_VOICES: return m->en_voices_have ? MK_SWITCH : MK_NONE;
     case MENU_FONT: return m->font_n > 1 ? MK_CHOICE : MK_NONE;
     case MENU_FRAME_RATE: case MENU_FPS_FIXES: case MENU_RESOLUTION: case MENU_RENDER_SCALE: case MENU_D3D_SCALE: case MENU_RENDERER:
-    case MENU_DRAW_DIST: case MENU_VERTEX_WORK: case MENU_NET_SAVED: case MENU_SWAP_OC: case MENU_TOUCH_COLOR:
+    case MENU_DRAW_DIST: case MENU_VERTEX_WORK: case MENU_NET_SAVED: case MENU_SWAP_OC: case MENU_PROMPTS: case MENU_TOUCH_COLOR:
         return MK_CHOICE;
     default: return MK_ACTION;
     }

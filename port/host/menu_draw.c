@@ -4,8 +4,10 @@
  *
  * MIT License (see LICENSE at the repository root). */
 #include "menu.h"
+#include "icons.h"
 #include "ui.h"
 #include "update.h"
+#include "winkeys.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -27,7 +29,7 @@ static const char *const NAMES[MENU_ITEMS] = {
     [MENU_NET_HOST_PORT] = "Host port", [MENU_NET_JOIN] = "Join address", [MENU_PSN_MISSIONS] = "Ad hoc PSN missions",
     [MENU_RA_USER] = "User name", [MENU_RA_PASSWORD] = "Password", [MENU_RA_SIGN] = "Sign in", [MENU_RA_LIST] = "Achievements",
     [MENU_RS_ON] = "Right stick", [MENU_RS_SPEED] = "Sensitivity X", [MENU_RS_SPEED_Y] = "Sensitivity Y", [MENU_DEADZONE] = "Stick deadzone",
-    [MENU_MOUSE_CAM] = "Mouse camera", [MENU_KEYS] = "Keyboard/mouse", [MENU_PAD] = "Controller", [MENU_SWAP_OC] = "Circle/Cross",
+    [MENU_MOUSE_CAM] = "Mouse camera", [MENU_KEYS] = "Keyboard/mouse", [MENU_PAD] = "Controller", [MENU_SWAP_OC] = "Circle/Cross", [MENU_PROMPTS] = "Button prompts",
     [MENU_PC_TYPING] = "Keyboard typing", [MENU_LOCKON] = "Enhanced lock on", [MENU_TOUCH_COLOR] = "Touch color", [MENU_TOUCH_ALPHA] = "Touch opacity",
     [MENU_TEST_TICKS] = "Tick pacing", [MENU_TEST_LOGIC] = "30 Hz logic",
     [MENU_FRAME_RATE] = "Frame rate", [MENU_FPS_FIXES] = "FPS fixes", [MENU_FPS_COUNTER] = "FPS counter", [MENU_RESOLUTION] = "Resolution",
@@ -93,6 +95,7 @@ static const char *const HELP[MENU_ITEMS] = {
     [MENU_KEYS] = "Which keys and mouse buttons do what: two for each control.",
     [MENU_PAD] = "Which controller buttons do what: two for each control.",
     [MENU_SWAP_OC] = "Swapped: Cross accepts and Circle goes back, on the controller. Keyboard keys stay as they are.",
+    [MENU_PROMPTS] = "The buttons shown here and in the game. Auto: those of the controller or keyboard you used last.",
     [MENU_PC_TYPING] = "Type chat, names and searches on your PC keyboard while the game's own keyboard is open.",
     [MENU_LOCKON] = "Let go of the button while locked on, and the lock stays. Set the game's own lock-on option to HOLD.",
     [MENU_TOUCH_COLOR] = "The color of the buttons on the touch screen.",
@@ -191,6 +194,11 @@ static void value(const menu_state *m, int i, char *out, size_t cap) {
     case MENU_DRAW_DIST:    s = m->draw_dist ? "Far" : "Normal"; break;
     case MENU_VERTEX_WORK:  s = m->gpu_vertex ? "GPU" : "CPU"; break;
     case MENU_SWAP_OC:      s = m->swap_oc ? "Swapped" : "Normal"; break;
+    case MENU_PROMPTS: {
+        static const char *const P[PROMPTS_N] = { "Auto", "Xbox", "PlayStation", "Nintendo", "Steam Deck", "Keyboard" };
+        s = P[m->prompts < 0 || m->prompts >= PROMPTS_N ? 0 : m->prompts];
+        break;
+    }
     case MENU_TOUCH_COLOR:  s = menu_touch_color_name(m->touch_color); break;
     case MENU_FONT:         s = m->font_name[0] ? m->font_name : "None"; break;
     case MENU_EXTRACT_MODELS: s = m->model_note; break;
@@ -278,6 +286,14 @@ static void draw_edit(const ui *u, const menu_state *m, float x, float y, float 
     ui_box(u, x + cx - 0.3f, y + 2.6f, 0.9f, MENU_ROW_H - 5.2f, 0, 0, 0, 0, UI_AMBER, UI_AMBER, 0, 0);
 }
 
+/* An input's name beside its picture. */
+static const char *pad_name(int kind, int in) {
+    switch (in) {
+    case PADI_UP: return "Up"; case PADI_DOWN: return "Down"; case PADI_LEFT: return "Left"; case PADI_RIGHT: return "Right";
+    }
+    return icon_pad_name(kind, in);
+}
+
 static void draw_inputs(const ui *u, const menu_state *m, int item, float y, int pick) {
     const int pad = item >= MENU_PAD_FIRST;
     for (int c = 0; c < 2; c++) {
@@ -290,8 +306,12 @@ static void draw_inputs(const ui *u, const menu_state *m, int item, float y, int
                wait ? UI_ORANGE : mine ? UI_AMBER : 0x60608DB8u, mine ? 0.8f : 0.5f);
         if (wait) ui_text(u, UI_BOLD, SMALL, x, y + 3.7f, "Press...", UI_ORANGE);
         else if (none) ui_text(u, UI_REGULAR, SMALL, x, y + 3.7f, "-", UI_DIM);
-        else if (pad && m->pad_ps && in >= PADI_TRIANGLE && in <= PADI_SQUARE) ui_button(u, x, y + 3.1f, pad_input_name(in, 1));
-        else ui_text_cut(u, UI_BOLD, SMALL, x, y + 3.7f, 70.0f, pad ? pad_input_name(in, m->pad_ps) : kn, mine ? UI_WHITE : UI_TEXT);
+        else {
+            const int kind = pad ? m->pad_kind : IC_KEYS, what = pad ? in : (int)m->keys.vk[item - MENU_KEY_FIRST][c];
+            const int icon = pad ? icon_of_pad(kind, in) : icon_of_key((unsigned)what, 0);
+            const float w = icon ? ui_button(u, x - 1.0f, y + 3.6f, kind, what) + 2.0f : 0.0f;
+            ui_text_cut(u, UI_BOLD, SMALL, x + w, y + 3.7f, 70.0f - w, pad ? pad_name(kind, in) : kn, mine ? UI_WHITE : UI_TEXT);
+        }
     }
 }
 
@@ -506,64 +526,67 @@ static void draw_single(const ui *u, const menu_state *m) {
 
 /* ---- the lines at the bottom ----------------------------------------------- */
 
-/* The key a prompt names for a row: its first, else its second; no mouse button, those click here. */
-static const char *row_key(const menu_state *m, int row, char *out, size_t cap) {
+/* The key that works a row: its first, else its second; no mouse button, those click here. */
+static int row_key(const menu_state *m, int row) {
     const unsigned *k = m->keys.vk[row];
-    key_name(k[0] > 6 ? k[0] : k[1] > 6 ? k[1] : 0, out, cap);   /* 1..6: the mouse's (winkeys.h) */
-    return out;
+    return (int)(k[0] > 6 ? k[0] : k[1] > 6 ? k[1] : 0);   /* 1..6: the mouse's (winkeys.h) */
 }
 
-static float prompt(const ui *u, float x, const char *button, const char *button2, const char *key, const char *what) {
+/* One prompt: the controller's button, or on the keyboard the key (0: there is none, the prompt is left out). */
+static float prompt2(const ui *u, float x, const int pad[2], const int key[2], const char *what) {
     const float y = 252.5f;
-    x += ui_button(u, x, y, button) + 1.5f;
-    if (button2) x += ui_button(u, x, y, button2) + 1.5f;
-    if (key && key[0]) {
-        x += ui_text(u, UI_REGULAR, 7.0f, x + 0.5f, y + 1.0f, "/", UI_DIM) + 2.0f;
-        x += ui_text(u, UI_BOLD, 7.0f, x, y + 1.0f, key, 0xFFC9DDF2u) + 1.5f;
-    }
-    return x + 1.5f + ui_text(u, UI_REGULAR, SMALL, x + 1.5f, y + 0.8f, what, UI_TEXT) + 9.0f;
+    const int kind = ui_buttons_kind(), *in = kind == IC_KEYS ? key : pad;
+    if (!in[0]) return x;
+    for (int i = 0; i < 2; i++) if (in[i]) x += ui_button(u, x, y, kind, in[i]) + 1.5f;
+    return x + 1.0f + ui_text(u, UI_REGULAR, SMALL, x + 1.0f, y + 0.8f, what, UI_TEXT) + 9.0f;
+}
+static float prompt(const ui *u, float x, int pad, int key, const char *what) {
+    return prompt2(u, x, (const int[2]){ pad, 0 }, (const int[2]){ key, 0 }, what);
 }
 
 static void draw_prompts(const ui *u, const menu_state *m, const char *hotkey) {
-    char k[4][24], c[40];
-    const int names = m->page != MENU_PAGE_PAD || m->pad_ps;   /* CONTROLLER names the controller's own buttons */
-    const char *ok = pad_input_name(m->swap_oc ? PADI_CROSS : PADI_CIRCLE, names), *no = pad_input_name(m->swap_oc ? PADI_CIRCLE : PADI_CROSS, names);
-    const char *tri = pad_input_name(PADI_TRIANGLE, names), *sq = pad_input_name(PADI_SQUARE, names);
-    row_key(m, KB_CIRCLE, k[0], sizeof k[0]); row_key(m, KB_CROSS, k[1], sizeof k[1]);
-    row_key(m, KB_TRIANGLE, k[2], sizeof k[2]); row_key(m, KB_SQUARE, k[3], sizeof k[3]);
+    const int ok = m->swap_oc ? PADI_CROSS : PADI_CIRCLE, no = m->swap_oc ? PADI_CIRCLE : PADI_CROSS;
+    const int k_ok = row_key(m, KB_CIRCLE), k_no = row_key(m, KB_CROSS), k_tri = row_key(m, KB_TRIANGLE), k_sq = row_key(m, KB_SQUARE);
     float x = MENU_LEFT_X + 4.0f;
-    if (m->key_wait || m->pad_wait) { prompt(u, x, "ESC", NULL, NULL, "Cancel"); return; }
+    if (m->key_wait || m->pad_wait) {                      /* Escape alone does this, whatever is in use */
+        x += ui_button(u, x, 252.5f, IC_KEYS, VK_ESCAPE) + 2.5f;
+        ui_text(u, UI_REGULAR, SMALL, x, 253.3f, "Cancel", UI_TEXT);
+        return;
+    }
     if (m->net_edit) {
-        x = prompt(u, x, ok, NULL, "ENTER", "Keep");
-        x = prompt(u, x, no, NULL, "ESC", "Cancel");
-        x = prompt(u, x, tri, NULL, NULL, "Delete");
-        x = prompt(u, x, "D-PAD", NULL, NULL, "Change, move");
-        if (menu_is_password(m->net_edit)) prompt(u, x, sq, NULL, "TAB", m->net_show_pw ? "Hide" : "Show");
+        x = prompt(u, x, ok, VK_RETURN, "Keep");
+        x = prompt(u, x, no, VK_ESCAPE, "Cancel");
+        x = prompt(u, x, PADI_TRIANGLE, VK_BACK, "Delete");
+        x = prompt2(u, x, (const int[2]){ PADI_UP, PADI_DOWN }, (const int[2]){ 0, 0 }, "Change");
+        x = prompt2(u, x, (const int[2]){ PADI_LEFT, PADI_RIGHT }, (const int[2]){ 0, 0 }, "Move");
+        if (menu_is_password(m->net_edit)) prompt(u, x, PADI_SQUARE, VK_TAB, m->net_show_pw ? "Hide" : "Show");
         return;
     }
     const int saved = m->page == MENU_PAGE_NETWORK && m->sel == MENU_NET_SAVED, inputs = menu_kind(m, m->sel) == MK_INPUTS;
     int extra = 1;
     const char *addr;
     if (saved) menu_saved_pick(m, &extra, &addr);
-    if (m->page == MENU_PAGE_RA_LIST) x = prompt(u, x, "D-PAD", NULL, NULL, "Left/right: tabs");
-    else x = prompt(u, x, ok, NULL, k[0], saved ? "Use" : inputs ? "Change" : m->confirm ? "Yes" : "Accept");
-    x = prompt(u, x, no, NULL, k[1], m->confirm ? "No" : "Back");
-    if (inputs) x = prompt(u, x, tri, NULL, k[2], "Clear");
+    if (m->page == MENU_PAGE_RA_LIST) x = prompt2(u, x, (const int[2]){ PADI_LEFT, PADI_RIGHT }, (const int[2]){ VK_LEFT, VK_RIGHT }, "Tabs");
+    else x = prompt(u, x, ok, k_ok, saved ? "Use" : inputs ? "Change" : m->confirm ? "Yes" : "Accept");
+    x = prompt(u, x, no, k_no, m->confirm ? "No" : "Back");
+    if (inputs) x = prompt(u, x, PADI_TRIANGLE, k_tri, "Clear");
     if (saved && !extra) {
-        x = prompt(u, x, tri, NULL, NULL, "To join");
-        x = prompt(u, x, sq, NULL, NULL, "Name");
-        x = prompt(u, x, "SELECT", NULL, NULL, "Delete");
-    } else if (m->page != MENU_PAGE_MAIN) prompt(u, x, "L", "R", NULL, "Category");
-    /* at the right: what closes the menu (the hotkey, and SETTINGS MENU's first input that does) */
-    snprintf(c, sizeof c, "%s", hotkey ? hotkey : "F1");
-    const char *b = NULL;
-    for (int i = 0; i < 2 && !b; i++) {
+        x = prompt(u, x, PADI_TRIANGLE, k_tri, "To join");
+        x = prompt(u, x, PADI_SQUARE, k_sq, "Name");
+        x = prompt(u, x, PADI_SELECT, row_key(m, KB_SELECT), "Delete");
+    } else if (m->page != MENU_PAGE_MAIN) prompt2(u, x, (const int[2]){ PADI_L1, PADI_R1 }, (const int[2]){ row_key(m, KB_L), row_key(m, KB_R) }, "Category");
+    /* at the right: what closes the menu (SETTINGS MENU's first input that does; the hotkey on the keyboard, or when there is none) */
+    int kind = ui_buttons_kind(), close = 0;
+    for (int i = 0; i < 2 && !close && kind != IC_KEYS; i++) {
         uint32_t block = 0;
         const int in = m->pad.in[PADR_MENU][i];
-        if (in && pad_menu_held(&m->pad, PADI_BIT(in), 1, &block)) b = pad_input_name(in, m->pad_ps);
+        if (in && pad_menu_held(&m->pad, PADI_BIT(in), 1, &block)) close = in;
     }
-    float w = ui_width(UI_BOLD, 7.0f, c) + 6.0f + 3.0f + ui_width(UI_REGULAR, SMALL, "Close") + (b ? ui_width(UI_BOLD, 7.0f, b) + 7.5f : 0.0f);
-    prompt(u, PG_R - 6.0f - w, c, b, NULL, "Close");
+    if (!close) { kind = IC_KEYS; close = (int)key_parse(hotkey ? hotkey : "F1"); if (!close) close = VK_F1; }
+    const float w = ui_button_width(kind, close) + 2.5f + ui_width(UI_REGULAR, SMALL, "Close");
+    x = PG_R - 8.0f - w;
+    x += ui_button(u, x, 252.5f, kind, close) + 2.5f;
+    ui_text(u, UI_REGULAR, SMALL, x, 253.3f, "Close", UI_TEXT);
 }
 
 static void draw_help(const ui *u, const menu_state *m) {
@@ -591,7 +614,7 @@ static void draw_help(const ui *u, const menu_state *m) {
         int extra;
         const char *addr;
         const int k = menu_saved_pick(m, &extra, &addr);
-        if (m->net_confirm)      { s = "Press Select again to delete this server, or anything else to keep it."; c = UI_ORANGE; }
+        if (m->net_confirm)      { s = "Press the same button again to delete this server, or anything else to keep it."; c = UI_ORANGE; }
         else if (extra)          s = "The game looks for a server on this network by itself (a LAN party server).";
         else if (m->net_saved_name[k][0]) { snprintf(line, sizeof line, "Servers you used before. This one: %s", addr); s = line; }
         else                     s = "Servers you used before. Left and right to pick one.";
@@ -624,6 +647,7 @@ void menu_draw(const menu_state *m, menu_image *img, int game_fps, const char *h
     if (!m->open) return;
     const ui o = ui_on(img), *u = &o;
     menu_state page;
+    ui_buttons(m->kind, m->swap_oc);
     char line[64];
     float x, y, w, h;
     ui_dim(u, 0x8C020A18u);

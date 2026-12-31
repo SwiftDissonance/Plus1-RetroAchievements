@@ -433,6 +433,13 @@ static void test_values(void) {
     CHECK(menu_update(&m, MI_CONFIRM, 0) == MFX_SWAP_OC && m.swap_oc);
     menu_update(&m, 0, 0);
     m.swap_oc = 0;
+    /* BUTTON PROMPTS: Auto first, both ways round */
+    menu_update(&m, MI_DOWN, 0); menu_update(&m, 0, 0);
+    CHECK(m.sel == MENU_PROMPTS && m.prompts == PROMPTS_AUTO);
+    CHECK(menu_update(&m, MI_LEFT, 0) == MFX_SWAP_OC && m.prompts == PROMPTS_KEYS);
+    menu_update(&m, 0, 0);
+    CHECK(menu_update(&m, MI_CONFIRM, 0) == MFX_SWAP_OC && m.prompts == PROMPTS_AUTO);
+    menu_update(&m, 0, 0);
     /* KEYBOARD TYPING: on by default; a CONTROLS toggle reported as MFX_MOUSE_CAM (no bit is free) */
     menu_update(&m, MI_DOWN, 0); menu_update(&m, 0, 0);
     CHECK(m.sel == MENU_PC_TYPING && m.pc_typing);
@@ -1615,7 +1622,7 @@ static void test_pad_page(void) {
     menu_image img = { g_img, 480, 272 };
     for (int k = 0; k < 6; k++) {
         menu_state d = m;
-        d.pad_ps = k & 1; d.pad_col = 1; d.swap_oc = 1;
+        d.kind = k; d.pad_kind = k; d.pad_col = 1; d.swap_oc = 1;
         d.sel = MENU_PAD_FIRST + (k < 2 ? PADR_RIGHT : PADR_MENU);
         d.pad.in[PADR_RIGHT][0] = d.pad.in[PADR_RIGHT][1] = PADI_RIGHT;
         d.pad.in[PADR_MENU][0] = PADI_TOUCHPAD;
@@ -1800,7 +1807,7 @@ static void test_keys_page(void) {
         menu_state d = m;
         d.sel = MENU_KEY_FIRST + KB_FIRST_PERSON; d.key_col = k & 1;
         d.keys.vk[KB_FIRST_PERSON][0] = d.keys.vk[KB_FIRST_PERSON][1] = 4;                    /* MOUSE MIDDLE */
-        d.pad.in[PADR_MENU][0] = PADI_TOUCHPAD; d.pad_ps = 1;
+        d.pad.in[PADR_MENU][0] = PADI_TOUCHPAD; d.kind = d.pad_kind = 3 + k;
         if (k == 4) d.key_msg = 1;
         else if (k > 1) d.key_wait = d.sel;
         for (int i = 0; i < 480 * 272; i++) g_img[i] = 0xFF808080u;

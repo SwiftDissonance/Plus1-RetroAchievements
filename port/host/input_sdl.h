@@ -21,8 +21,10 @@ uint32_t input_sdl_held(void);
 /* Inputs nobody gets until they are released (the press CONTROLLER took for a row). */
 void input_sdl_hold_back(uint32_t inputs);
 
-/* The controller used last (else the first one) has PlayStation button names. */
-int  input_sdl_ps_names(void);
+/* The controller used last (else the first one): one of icons.h's IC_*, -1 when there is none. */
+int  input_sdl_kind(void);
+/* Of the last poll: a controller was used, its sticks well past the middle (a worn one rests beside it). */
+int  input_sdl_used_now(void);
 
 /* Only player n's controller (1..4: SDL's player index, on Windows the XInput slot -- the lit LED
  * on an Xbox controller --, else the n-th controller found), or every one (0, the default). Call

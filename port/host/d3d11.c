@@ -102,6 +102,7 @@ typedef struct {
     ID3D11Texture2D *tex;
     ID3D11ShaderResourceView *srv;
     int tp_id;              /* texture pack: the pack's image for this texture, -1 none */
+    uint32_t sheet;                              /* prompts_fix_texture: its button prompts */
     int sticket;                                 /* a 4x upscale being made: texscale ticket + 1 */
     int changes;                                 /* pixel changes since change_frame (upscaling waits while it changes) */
     uint64_t change_frame;
@@ -121,8 +122,15 @@ static tex_entry   g_tex[MAX_TEX];
 
 /* Every texture decoded again at its next use (the CIRCLE/CROSS swap changed how the
  * prompt sheets decode). */
-void d3d11_textures_refresh(void) {
-    for (int i = 0; i < MAX_TEX; i++) if (g_tex[i].used) { g_tex[i].hash = 0; g_tex[i].check_frame = (uint64_t)-1; }
+static void tp_again(int id);
+void d3d11_textures_refresh(void) {   /* the game's prompt textures (prompts.h) */
+    for (int i = 0; i < MAX_TEX; i++) {
+        tex_entry *e = &g_tex[i];
+        if (!e->used || !e->sheet) continue;
+        e->hash = 0; e->check_frame = (uint64_t)-1;
+        e->changes = -1;                                        /* not the game's doing: still worth upscaling */
+        tp_again(e->tp_id);
+    }
 }
 static ID3D11Texture2D *g_scratch;
 static ID3D11ShaderResourceView *g_scratch_srv;
@@ -937,6 +945,7 @@ static void scale_poll(tex_entry *e) {
     int w = 0, h = 0;
     const uint8_t *img = texscale_poll(e->sticket - 1, &w, &h);
     if (!img && w < 0) return;                                  /* still being made */
+    if (img && w > 0 && h > 0 && e->sheet) prompts_draw(e->sheet, (uint32_t *)(uintptr_t)img, w, h);   /* the ticket's own copy, released below */
     if (img && w > 0 && h > 0 && tex_upload(e, img, (uint32_t)w, (uint32_t)h, 1) == 0) {
         e->scaled_bytes = (uint64_t)w * (uint64_t)h * 4u * 4u / 3u;
         g_scaled_bytes += e->scaled_bytes;
@@ -972,7 +981,7 @@ static tex_entry *tex_get_game(const psp_gpu_state *st) {
     uint32_t *px = (uint32_t *)malloc((size_t)st->tex_w * st->tex_h * 4);
     if (!px) return NULL;
     psp_gpu_decode_texture(px);
-    prompts_fix_texture(st, px);                     /* Circle / Cross prompts as the controls are */
+    e->sheet = prompts_fix_texture(st, px);         /* button prompts as the controls are */
     e->tp_id = tpack_find(st);                                  /* a pack image: drawn instead, so not upscaled */
     int mips = tex_mips();
     /* A glyph sheet (the font's) is upscaled on the GPU right away (glyph_up),
@@ -1011,7 +1020,7 @@ static tex_entry *tex_get_game(const psp_gpu_state *st) {
 /* ---- Texture packs (texture_pack.c). A replacement is created once per image, with
  * its mipmaps, and sampled linearly (the pack's [filtering] can say nearest); the game's
  * texture until it is ready. */
-typedef struct { ID3D11Texture2D *tex; ID3D11ShaderResourceView *srv; int done, level; uint32_t row; tpack_pixels px; } tp_gpu;
+typedef struct { ID3D11Texture2D *tex; ID3D11ShaderResourceView *srv; int done, level, again; uint32_t row; tpack_pixels px; } tp_gpu;
 static tp_gpu *g_tp;
 static int g_tp_n, g_tex_rep;
 
@@ -1020,6 +1029,9 @@ static void tp_release(int v) {
     if (g_tp[v].tex) ID3D11Texture2D_Release(g_tp[v].tex);
     memset(&g_tp[v], 0, sizeof g_tp[v]);
 }
+
+/* Its button prompts changed: tex_get reads it again. */
+static void tp_again(int id) { if (g_tp && id >= 0 && id < g_tp_n && g_tp[id].tex) g_tp[id].again = 1; }
 
 static tex_entry *tex_get(const psp_gpu_state *st) {
     tex_entry *e = tex_get_game(st);
@@ -1034,11 +1046,16 @@ static tex_entry *tex_get(const psp_gpu_state *st) {
     if (id >= g_tp_n) return e;
     const uint64_t f = frame_no();
     tp_gpu *u = &g_tp[id];
+    if (u->again) {
+        if (u->done) tpack_forget(id); else tpack_uploaded(id, 0);
+        tp_release(id);
+    }
     if (!u->done) {
         if (!u->tex) {
             const int r = tpack_want(id, f, &u->px);
             if (r < 0) { e->tp_id = -1; return e; }
             if (r == 0) return e;
+            for (int l = 0; e->sheet && l < u->px.levels; l++) prompts_draw(e->sheet, (uint32_t *)(uintptr_t)u->px.rgba[l], (int)u->px.w[l], (int)u->px.h[l]);
             D3D11_TEXTURE2D_DESC d;
             memset(&d, 0, sizeof d);
             d.Width = u->px.w[0]; d.Height = u->px.h[0]; d.MipLevels = (UINT)u->px.levels; d.ArraySize = 1;
@@ -2382,7 +2399,8 @@ static void snap_record_in(const psp_gpu_state *st, rt_entry *target, ID3D11Shad
     else snap_cat(checks, sizeof checks, " memory hash same;");
 
     uint32_t *fresh = (uint32_t *)malloc((size_t)w * h * 4);
-    if (fresh) { psp_gpu_decode_texture(fresh); prompts_fix_texture(st, fresh); }   /* as tex_get_game decodes it */
+    uint32_t sheet = 0;
+    if (fresh) { psp_gpu_decode_texture(fresh); sheet = prompts_fix_texture(st, fresh); }   /* as tex_get_game decodes it */
     uint8_t *gpu1 = NULL, *gpu4 = NULL, *exp4 = NULL, *gx = NULL, *ex = NULL;
     uint32_t g1w = 0, g1h = 0, g4w = 0, g4h = 0, e4w = 0, e4h = 0, gxw = 0, gxh = 0, exw = 0, exh = 0, fx = 0, fy = 0;
     if (!e->scaled_bytes) {                                       /* tex holds the 1x decode */
@@ -2394,7 +2412,7 @@ static void snap_record_in(const psp_gpu_state *st, rt_entry *target, ID3D11Shad
     } else {                                                      /* tex holds the CPU's 4x xBR (texscale.c) */
         gpu4 = snap_read(e->tex, &g4w, &g4h);
         exp4 = fresh ? texscale_xbr4((const uint8_t *)fresh, (int)w, (int)h) : NULL;
-        if (exp4) { e4w = w * 4; e4h = h * 4; }
+        if (exp4) { e4w = w * 4; e4h = h * 4; prompts_draw(sheet, (uint32_t *)exp4, (int)e4w, (int)e4h); }
         const long n = snap_cmp(gpu4, g4w, g4h, exp4, e4w, e4h, &fx, &fy);
         if (n < 0) { snap_cat(checks, sizeof checks, " GPU 4x not compared (%ux%u vs %ux%u);", g4w, g4h, e4w, e4h); g_snap_nskip++; }
         else if (n) { differ = 1; g_snap_n_up++; snap_cat(checks, sizeof checks, " GPU 4x DIFFERS from xBR 4x of a fresh decode: %ld pixels, first at %u,%u;", n, fx, fy); }

@@ -1,4 +1,5 @@
 #include "join_prompt.h"
+#include "icons.h"
 #include "ui.h"
 
 #include <stdio.h>
@@ -194,6 +195,7 @@ void jp_draw(const join_prompt *p, menu_image *img) {
     ry += 20.0f;
 
     if (p->osk) {
+        const int kind = ui_buttons_kind();
         for (int r = 0; r < JP_OSK_ROWS; r++)
             for (int c = 0; c < JP_OSK_COLS; c++) {
                 const int sel = r == p->osk_y && c == p->osk_x;
@@ -204,9 +206,10 @@ void jp_draw(const join_prompt *p, menu_image *img) {
                 ui_text_mid(u, sel ? UI_BOLD : UI_REGULAR, 8.8f, kx + 12.5f, ky + 3.2f, ch, sel ? UI_WHITE : UI_TEXT);
             }
         ry += JP_OSK_ROWS * 14.0f + 7.0f;
+        if (kind == IC_KEYS) { ui_prompts(u, x + 12.0f, ry); return; }   /* these are the controller's: on the keyboard, type */
         float px = x + 12.0f;
-        px += ui_button(u, px, ry, "TRIANGLE") + 3.0f; px += ui_text(u, UI_REGULAR, 7.6f, px, ry + 0.8f, p->osk_shift ? "Shift (on)" : "Shift", UI_TEXT) + 9.0f;
-        px += ui_button(u, px, ry, "SQUARE") + 3.0f;   px += ui_text(u, UI_REGULAR, 7.6f, px, ry + 0.8f, "Delete", UI_TEXT) + 9.0f;
-        px += ui_button(u, px, ry, "START") + 3.0f;    ui_text(u, UI_REGULAR, 7.6f, px, ry + 0.8f, "Done", UI_TEXT);
+        px += ui_button(u, px, ry, kind, PADI_TRIANGLE) + 3.0f; px += ui_text(u, UI_REGULAR, 7.6f, px, ry + 0.8f, p->osk_shift ? "Shift (on)" : "Shift", UI_TEXT) + 9.0f;
+        px += ui_button(u, px, ry, kind, PADI_SQUARE) + 3.0f;   px += ui_text(u, UI_REGULAR, 7.6f, px, ry + 0.8f, "Delete", UI_TEXT) + 9.0f;
+        px += ui_button(u, px, ry, kind, PADI_START) + 3.0f;    ui_text(u, UI_REGULAR, 7.6f, px, ry + 0.8f, "Done", UI_TEXT);
     } else ui_prompts(u, x + 12.0f, ry + 1.0f);
 }

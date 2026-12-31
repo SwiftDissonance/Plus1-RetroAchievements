@@ -34,7 +34,7 @@ enum { MENU_GRAPHICS, MENU_HUD,
        MENU_RA_FIRST, MENU_RA_LIST_BACK = MENU_RA_FIRST + MENU_RA_ROWS,
        MENU_UPD_GO, MENU_UPD_AUTO, MENU_UPD_BACK,
        MENU_FONT, MENU_CONTROLS, MENU_TESTS, MENU_PLUGINS, MENU_PLUGIN_SETTINGS, MENU_UPDATE, MENU_RESTART, MENU_QUIT, MENU_CLOSE,
-       MENU_RS_ON, MENU_RS_SPEED, MENU_RS_SPEED_Y, MENU_DEADZONE, MENU_MOUSE_CAM, MENU_KEYS, MENU_PAD, MENU_SWAP_OC, MENU_PC_TYPING, MENU_LOCKON, MENU_TOUCH_COLOR, MENU_TOUCH_ALPHA, MENU_CONTROLS_BACK,
+       MENU_RS_ON, MENU_RS_SPEED, MENU_RS_SPEED_Y, MENU_DEADZONE, MENU_MOUSE_CAM, MENU_KEYS, MENU_PAD, MENU_SWAP_OC, MENU_PROMPTS, MENU_PC_TYPING, MENU_LOCKON, MENU_TOUCH_COLOR, MENU_TOUCH_ALPHA, MENU_CONTROLS_BACK,
        MENU_TEST_TICKS, MENU_TEST_LOGIC, MENU_TESTS_BACK,
        MENU_FRAME_RATE, MENU_FPS_FIXES, MENU_FPS_COUNTER, MENU_RESOLUTION, MENU_CROP, MENU_RENDER_SCALE, MENU_D3D_SCALE, MENU_FXAA, MENU_TEX_SCALE, MENU_AUTO_HDR, MENU_RENDERER, MENU_DRAW_DIST, MENU_VERTEX_WORK, MENU_INTERP,
        MENU_EXTRACT_MODELS, MENU_LOAD_MODELS, MENU_GRAPHICS_BACK,
@@ -82,6 +82,12 @@ int         menu_hud_parse(const char *s);
 int         menu_hud_step(int pct, int dir);
 int  menu_ren_parse(const char *s);
 
+/* BUTTON PROMPTS (button_prompts=): what is in use, or always the same. */
+enum { PROMPTS_AUTO, PROMPTS_XBOX, PROMPTS_PS, PROMPTS_SWITCH, PROMPTS_DECK, PROMPTS_KEYS, PROMPTS_N };
+const char *menu_prompts_key(int p);
+int         menu_prompts_parse(const char *s);         /* PROMPTS_AUTO for what is none of them */
+int         menu_prompts_kind(int p, int in_use);      /* the IC_* to show when in_use (an IC_*) is what the player uses */
+
 #define MENU_RS_STEPS 5
 #define MENU_DZ_STEPS 7
 
@@ -97,7 +103,7 @@ enum {
     MFX_RENDERER    = 1 << 9,
     MFX_AUDIO       = 1 << 10,
     MFX_FONT        = 1 << 12,
-    MFX_SWAP_OC     = 1 << 13,
+    MFX_SWAP_OC     = 1 << 13,   /* CIRCLE/CROSS or BUTTON PROMPTS */
     MFX_TOUCH       = 1 << 14,
     MFX_RS_ON       = 1 << 15,
     MFX_TESTS       = 1 << 16,
@@ -164,7 +170,9 @@ typedef struct {
     int      pad_wait_free; /* every button was released since: the next press is taken */
     int      pad_wait_n;  /* steps waited */
     int      pad_msg;     /* steps the "needs a button" message still shows */
-    int      pad_ps;      /* PlayStation button names (set by the caller: the controller in use) */
+    int      prompts;     /* BUTTON PROMPTS: PROMPTS_AUTO, or always the same */
+    int      kind;        /* the prompts shown (icons.h's IC_*), and the controller's own: the CONTROLLER page. Both set by the caller */
+    int      pad_kind;
     int      psn_missions;
     int      plugin_n;
     int      plugin_first;

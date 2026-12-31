@@ -300,6 +300,7 @@ typedef struct {
     int tp_id;              /* texture pack: the pack's image for this texture, -1 none */
     uint32_t gw, gh;                             /* the GL texture's (4x for an upscale) */
     int mips;                                    /* the texture has mipmaps */
+    uint32_t sheet;                              /* prompts_fix_texture: its button prompts */
     int sticket;                                 /* a 4x upscale being made: texscale ticket + 1 */
     int changes;                                 /* pixel changes since change_frame (upscaling waits while it changes) */
     uint64_t change_frame;
@@ -316,8 +317,15 @@ static tex_entry   g_tex[MAX_TEX];
 
 /* Every texture decoded again at its next use (the CIRCLE/CROSS swap changed how the
  * prompt sheets decode). */
-void gl_ge_textures_refresh(void) {
-    for (int i = 0; i < MAX_TEX; i++) if (g_tex[i].used) { g_tex[i].hash = 0; g_tex[i].check_frame = (uint64_t)-1; }
+static void tp_again(int id);
+void gl_ge_textures_refresh(void) {   /* the game's prompt textures (prompts.h) */
+    for (int i = 0; i < MAX_TEX; i++) {
+        tex_entry *e = &g_tex[i];
+        if (!e->used || !e->sheet) continue;
+        e->hash = 0; e->check_frame = (uint64_t)-1;
+        e->changes = -1;                                        /* not the game's doing: still worth upscaling */
+        tp_again(e->tp_id);
+    }
 }
 static GLuint g_scratch, g_scratch_fbo;
 static uint32_t g_scratch_w, g_scratch_h;
@@ -1183,6 +1191,7 @@ static void scale_poll(tex_entry *e) {
     const uint8_t *img = texscale_poll(e->sticket - 1, &w, &h);
     if (!img && w < 0) return;                                  /* still being made */
     if (img && w > 0 && h > 0) {
+        if (e->sheet) prompts_draw(e->sheet, (uint32_t *)(uintptr_t)img, w, h);   /* the ticket's own copy, released below */
         twin_flush();
         tex_upload(e, img, (uint32_t)w, (uint32_t)h, 1);
         e->scaled_bytes = (uint64_t)w * (uint64_t)h * 4u * 4u / 3u;
@@ -1223,7 +1232,7 @@ static tex_entry *tex_get_game(const psp_gpu_state *st) {
     if (!px) return NULL;
     twin_flush();
     psp_gpu_decode_texture(px);
-    prompts_fix_texture(st, px);                     /* Circle / Cross prompts as the controls are */
+    e->sheet = prompts_fix_texture(st, px);         /* button prompts as the controls are */
     e->tp_id = tpack_find(st);                                  /* a pack image: drawn instead, so not upscaled */
     /* A glyph sheet (the font's) is upscaled on the GPU right away (glyph_up),
      * however often the game adds letters to it. If the GPU pass fails it goes
@@ -1258,9 +1267,12 @@ static tex_entry *tex_get_game(const psp_gpu_state *st) {
 #define GL_LINEAR_MIPMAP_LINEAR 0x2703
 #endif
 /* Per image: its texture, and while it is being filled, the pixels and how far it got. */
-typedef struct { GLuint tex; int done, level; uint32_t row; tpack_pixels px; } tp_gl;
+typedef struct { GLuint tex; int done, level, again; uint32_t row; tpack_pixels px; } tp_gl;
 static tp_gl *g_tp;
 static int g_tp_n, g_tex_rep;
+
+/* Its button prompts changed: tex_get reads it again. */
+static void tp_again(int id) { if (g_tp && id >= 0 && id < g_tp_n && g_tp[id].tex) g_tp[id].again = 1; }
 
 static tex_entry *tex_get(const psp_gpu_state *st) {
     tex_entry *e = tex_get_game(st);
@@ -1275,11 +1287,16 @@ static tex_entry *tex_get(const psp_gpu_state *st) {
     if (id >= g_tp_n) return e;
     const uint64_t f = frame_no();
     tp_gl *u = &g_tp[id];
+    if (u->again) {
+        if (u->done) tpack_forget(id); else tpack_uploaded(id, 0);
+        twin_flush(); glDeleteTextures(1, &u->tex); memset(u, 0, sizeof *u);
+    }
     if (!u->done) {
         if (!u->tex) {
             const int r = tpack_want(id, f, &u->px);
             if (r < 0) { e->tp_id = -1; return e; }
             if (r == 0) return e;
+            for (int l = 0; e->sheet && l < u->px.levels; l++) prompts_draw(e->sheet, (uint32_t *)(uintptr_t)u->px.rgba[l], (int)u->px.w[l], (int)u->px.h[l]);
             twin_flush();
             glGenTextures(1, &u->tex);
             glBindTexture(GL_TEXTURE_2D, u->tex);

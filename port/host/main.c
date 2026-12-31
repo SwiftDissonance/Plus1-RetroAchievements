@@ -149,6 +149,7 @@ void d3d11_textures_refresh(void);
 
 /* ---- Button prompts follow CIRCLE/CROSS (prompts.c, psprecomp font.c) ---- */
 #include "prompts.h"
+#include "icons.h"
 #include "text_fix.h"
 #include <psprecomp/font.h>
 static void prompts_follow(int swap) {
@@ -159,6 +160,8 @@ static void prompts_follow(int swap) {
     d3d11_textures_refresh();
 #endif
 }
+static int g_prompts;      /* BUTTON PROMPTS (button_prompts=) */
+static int g_by_keys = -1; /* the player's last input came from the keyboard or mouse; -1: none yet */
 /* ---- end button prompts ---- */
 static void exe_dir(char *out, size_t cap);
 static void fps_choose(int menu_fps);
@@ -1189,6 +1192,7 @@ static void first_person_press(void) {
 
 static void game_msg(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     (void)h;
+    if (msg == WM_KEYDOWN) g_by_keys = 1;       /* the mouse's buttons come as keys too */
     if (menu_edit_msg(msg, wp, lp)) return;
     if (kb_text_msg(msg, wp, lp)) return;
     if (g_cp.open && msg == WM_KEYDOWN) {
@@ -2295,6 +2299,7 @@ static int display_load(void) {
         else if (!strncmp(line, "texture_pack=", 13))  g_texture_pack = strncmp(line + 13, "off", 3) != 0;
         else if (!strncmp(line, "english_voices=", 15)) g_english_voices = strncmp(line + 15, "off", 3) != 0;
         else if (!strncmp(line, "swap_circle_cross=", 18)) g_swap_oc = !strncmp(line + 18, "on", 2);
+        else if (!strncmp(line, "button_prompts=", 15)) g_prompts = menu_prompts_parse(line + 15);
         else if (!strncmp(line, "rs_speed=", 9))       g_rs_saved = (float)atof(line + 9);
         else if (!strncmp(line, "rs_speed_y=", 11))    g_rs_saved_y = (float)atof(line + 11);
         else if (!strncmp(line, "right_stick=", 12))   g_rs_on = strncmp(line + 12, "off", 3) != 0;
@@ -2420,6 +2425,7 @@ static void display_write(FILE *f, int res) {
     fprintf(f, "adhoc_name=%s\n", g_adhoc_name);
     fprintf(f, "; on = Circle and Cross exchanged (keys X/Z and controllers)\n");
     fprintf(f, "swap_circle_cross=%s\n", g_swap_oc ? "on" : "off");
+    fprintf(f, "button_prompts=%s\n", menu_prompts_key(g_prompts));
     fprintf(f, "; the right stick: on = it turns the camera, off = it does nothing; rs_speed (left/right) and rs_speed_y (up/down) 1.00..2.00\n");
     fprintf(f, "right_stick=%s\nrs_speed=%.2f\nrs_speed_y=%.2f\n", g_rs_on ? "on" : "off", (double)menu_rs_speed(&g_menu), (double)menu_rs_speed_y(&g_menu));
     fprintf(f, "; controller sticks: dead zone in %% (0 = the game's own); the mouse turns the camera (on/off)\n");
@@ -2579,6 +2585,29 @@ static void updates_step(void) {
     g_menu.upd_notes = g_update.notes;
 }
 
+/* The prompts show what the player uses: the buttons of the controller, or the keys, that work each of the PSP's
+ * buttons now, whatever is bound and swapped. The PlayStation's are the game's own pictures. */
+static void prompts_step(void) {
+    static const uint8_t PAD_ROW[PB_N] = { PADR_CIRCLE, PADR_CROSS, PADR_TRIANGLE, PADR_SQUARE, PADR_L, PADR_R, PADR_START, PADR_SELECT };
+    static const uint8_t KEY_ROW[PB_N] = { KB_CIRCLE, KB_CROSS, KB_TRIANGLE, KB_SQUARE, KB_L, KB_R, KB_START, KB_SELECT };
+    static int swapped = -1, shown = -1;
+    const int pad = input_sdl_kind();
+    const int kind = menu_prompts_kind(g_prompts, pad < 0 || g_by_keys > 0 ? IC_KEYS : pad);
+    const int swap = g_swap_oc && kind != IC_KEYS;          /* the keyboard is never swapped */
+    g_menu.kind = kind;
+    g_menu.pad_kind = menu_prompts_kind(g_prompts == PROMPTS_KEYS ? PROMPTS_AUTO : g_prompts, pad < 0 ? IC_XBOX : pad);
+    int icon[PB_N] = { 0 };
+    for (int b = 0; b < PB_N && !IC_IS_PS(kind); b++) {
+        const int from = swap && b <= PB_CROSS ? PB_CROSS - b : b;
+        for (int c = 0; c < 2 && !icon[b]; c++)
+            icon[b] = kind == IC_KEYS ? icon_of_key(g_bind.vk[KEY_ROW[b]][c], 1) : icon_of_pad(kind, g_pad_binds.in[PAD_ROW[from]][c]);
+    }
+    const int changed = prompts_set_icons(icon);
+    if (changed || swap != swapped) prompts_follow(swap);
+    swapped = swap;
+    if (kind != shown) { shown = kind; gamelog_note("[input] button prompts: kind %d (setting %s), in the game's text %s", kind, menu_prompts_key(g_prompts), prompts_text_on() ? "too" : "not"); }
+}
+
 static void menu_step(void) {
     static uint32_t menu_block;
     uint32_t psp = g_script_bits | g_pad_own, latched = g_host_latched;   /* the controller's own layout, whatever is bound */
@@ -2656,7 +2685,7 @@ static void menu_step(void) {
         return;
     }
 
-    g_menu.pad_ps = input_sdl_ps_names();
+    prompts_step();
     int fx = menu_update(&g_menu, held, latched);
     {   /* CONTROLS > CONTROLLER waiting for a button: the press it takes reaches nothing else until released */
         uint32_t taken;
@@ -2755,9 +2784,9 @@ static void menu_step(void) {
     if (fx & MFX_SWAP_OC) {
         g_swap_oc = g_menu.swap_oc;
         input_sdl_set_swap_circle_cross(g_swap_oc);
-        prompts_follow(g_swap_oc);                         /* the game's Circle / Cross prompts follow */
+        g_prompts = g_menu.prompts;                        /* prompts_step shows both */
         if (!g_headless) display_save(g_res_saved);
-        fprintf(stderr, "menu: Circle/Cross %s (saved)\n", g_swap_oc ? "swapped" : "normal");
+        fprintf(stderr, "menu: Circle/Cross %s, button prompts %s (saved)\n", g_swap_oc ? "swapped" : "normal", menu_prompts_key(g_prompts));
     }
     if (fx & MFX_FONT) {
         g_menu.font = font_win_select(g_menu.font);
@@ -3009,6 +3038,7 @@ static void poll_controllers(void) {
     uint32_t b;
     uint8_t ax, ay;
     input_sdl_poll(&b, &ax, &ay);
+    if (input_sdl_used_now()) g_by_keys = 0;
     uint32_t own = input_sdl_own_buttons();
     {   /* CONTROLLER > FIRST PERSON: a press asks the game for first person on or off (fpview.c) */
         static int was;
@@ -4808,7 +4838,9 @@ int main(int argc, char **argv) {
     g_menu.att = g_att_saved;
     g_menu.swap_oc = g_swap_oc;
     input_sdl_set_swap_circle_cross(g_swap_oc);
+    g_menu.prompts = g_prompts;
     prompts_follow(g_swap_oc);
+    prompts_text_init();
     audio_apply();
     {
         char fonts_dir[700], pgf_dir[700];

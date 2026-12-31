@@ -35,6 +35,10 @@ mplus/mplus_rounded.c  M PLUS Rounded 1c, Medium and Bold, https://github.com/co
                      signs), as a C array
                      SIL Open Font License 1.1 (mplus/OFL.txt); no reserved font name
 
+kenney/button_icons.c  Kenney's Input Prompts 1.5 (1.5A), https://kenney.nl/assets/input-prompts: the button and key
+                     icons the prompts use, their 64 x 64 PNGs repacked into a C array by tools/make_button_icons.py
+                     Creative Commons Zero, CC0 (kenney/LICENSE.txt)
+
 Notice only (no code vendored):
 
 xbr/LICENSE          Hyllian's xBR-lv2 (MIT), https://github.com/libretro/glsl-shaders (xbr/shaders/xbr-lv2.glsl):

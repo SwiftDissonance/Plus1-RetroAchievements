@@ -114,6 +114,10 @@ The game's files:
 
 > It works with the controller, the keyboard and the mouse: click to choose, right-click to go back, and the wheel scrolls. **L** and **R** go from one category to the next. **Restart game** and **Quit game** ask first.
 
+**Button prompts for your controller!** (this fork) - The settings menu and the game show the buttons of what you play with: Xbox, PlayStation, Nintendo, Steam Deck, or keyboard and mouse. They change as you pick up another one, and follow your own button settings.
+
+> To always see the same ones, use **F1 > CONTROLS > BUTTON PROMPTS**. A few of the game's pictures, such as the D-pad, stay as they are.
+
 **RetroAchievements!** (this fork) - Sign in with your [RetroAchievements](https://retroachievements.org) account and unlock achievements in casual mode as you play.
 
 > Sign in under **F1 > RETROACHIEVEMENTS**. Your disc image has to be one of the [supported files](https://retroachievements.org/game/18762/hashes). See [docs/retroachievements.md](docs/retroachievements.md).
@@ -205,7 +209,7 @@ Most of the code and documentation is written by an AI coding agent ([Claude Cod
 
 The project's own code is under the [MIT License](LICENSE); third-party code keeps its own licence (texts in `licenses/` next to the built game), listed in [PROVENANCE.md](PROVENANCE.md). The licence grants nothing for the game. ∞+1 is an independent, non-commercial fan project, not affiliated with or endorsed by SEGA; *Phantasy Star Portable 2 Infinity* and its trademarks belong to their owners.
 
-**Credits:** zmbkilla, the PC port this continues (MIT); sp00nz (sp00nznet), *psprecomp*, the PSP recompiler and runtime (MIT); FFmpeg's ATRAC and H.264 decoders for music and movies (LGPL 2.1 or later, built as their own DLL with its source included); SDL3 (zlib), ENet (MIT), xxHash (BSD-2-Clause), stb (MIT or public domain), Hyllian's xBR for the texture smoothing (MIT), WAMR (Apache-2.0 with LLVM exception), webview and the WebView2 header. In this fork: RetroAchievements support powered by RetroAchievements (retroachievements.org), with its rcheevos library (MIT), through elripalda's RecompAchievements SDK, and cJSON (MIT); the menu's letters are M PLUS Rounded 1c (SIL Open Font License 1.1). Thanks to the PSP2i community for research, documentation and the fan translation, and to Blade for the logo.
+**Credits:** zmbkilla, the PC port this continues (MIT); sp00nz (sp00nznet), *psprecomp*, the PSP recompiler and runtime (MIT); FFmpeg's ATRAC and H.264 decoders for music and movies (LGPL 2.1 or later, built as their own DLL with its source included); SDL3 (zlib), ENet (MIT), xxHash (BSD-2-Clause), stb (MIT or public domain), Hyllian's xBR for the texture smoothing (MIT), WAMR (Apache-2.0 with LLVM exception), webview and the WebView2 header. In this fork: RetroAchievements support powered by RetroAchievements (retroachievements.org), with its rcheevos library (MIT), through elripalda's RecompAchievements SDK, and cJSON (MIT); the menu's letters are M PLUS Rounded 1c (SIL Open Font License 1.1); the button prompts are from Kenney's Input Prompts (CC0, www.kenney.nl). Thanks to the PSP2i community for research, documentation and the fan translation, and to Blade for the logo.
 
 ## Building From Source
 

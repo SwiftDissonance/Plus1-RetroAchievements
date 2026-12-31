@@ -50,6 +50,7 @@ void tpack_drawn(int id, uint64_t frame);         /* the replacement was drawn *
 /* An image whose texture the renderer should release now (least recently drawn, over the GPU
  * budget, not drawn this frame), or -1. */
 int  tpack_evict(uint64_t frame);
+void tpack_forget(int id);                       /* its texture was released although it was not evicted */
 /* [filtering] for the image's key: 0 the game's choice, 1 nearest, 2 linear. */
 int  tpack_filter(int id);
 

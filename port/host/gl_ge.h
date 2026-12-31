@@ -13,7 +13,7 @@ int  gl_ge_present_direct(uint32_t addr, uint32_t stride, int fmt, int w, int h,
                           int x, int y, int vw, int vh, int cw, int ch);
 
 void gl_ge_set_render_rows(int rows);
-void gl_ge_textures_refresh(void);   /* every texture decoded again at its next use */
+void gl_ge_textures_refresh(void);   /* the game's prompt textures (prompts.h) made again at their next use */
 
 int  gl_ge_show_scaled(uint32_t addr, uint32_t stride, int fmt, const uint32_t *layer, int w, int h,
                        int x, int y, int vw, int vh, int cw, int ch);

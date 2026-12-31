@@ -23,6 +23,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The updater compares the tag with the VERSION built into the game: they have to be the same
+      - name: The tag is this VERSION
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          if ($v -ne '${{ github.ref_name }}') { Write-Error "The tag is ${{ github.ref_name }}, but VERSION says $v"; exit 1 }
+
       # SDL3, FFmpeg's decoder files, webview, Zig and Ninja: each checked by SHA-256 when it is used
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -45,9 +53,18 @@ jobs:
       - name: Tests
         shell: cmd
         run: |
-          cmake --build port\build-prod --config Release --parallel --target test_menu test_achievements test_saves_import
+          cmake --build port\build-prod --config Release --parallel --target test_menu test_achievements test_saves_import test_update
           if errorlevel 1 exit /b 1
-          ctest --test-dir port\build-prod -C Release -R "^(test_menu|test_achievements|test_saves_import)$" --timeout 120 --output-on-failure
+          ctest --test-dir port\build-prod -C Release -R "^(test_menu|test_achievements|test_saves_import|test_update)$" --timeout 120 --output-on-failure
+
+      # GitHub limits how often a build machine may ask, so this one does not stop a build
+      - name: The updater against the real GitHub
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem port/build-prod -Recurse -Filter test_update.exe)[0].FullName
+          & $exe --live
+          exit $LASTEXITCODE
 
       - name: Checksum
         shell: pwsh

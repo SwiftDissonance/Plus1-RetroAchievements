@@ -1,6 +1,7 @@
 
 
 #include "menu.h"
+#include "update.h"
 #include "framerate.h"
 #include <psprecomp/hle.h>
 #include "camera.h"
@@ -1083,7 +1084,7 @@ static void test_layout(void) {
     menu_hide_none(&m);
     m.open = 1;
     m.plugin_n = 30; m.plugin_label = t_plugin_label; m.plugin_enabled = t_plugin_enabled;
-    for (int page = MENU_PAGE_MAIN; page <= MENU_PAGE_RA_LIST; page++) {
+    for (int page = MENU_PAGE_MAIN; page <= MENU_PAGE_UPDATE; page++) {
         for (int i = 0; i < MENU_ITEMS; i++) {
             float x, y, w, h;
             if (menu_page_of(i) != page || i == MENU_RA_LIST_BACK || (i > MENU_RA_FIRST && i < MENU_RA_LIST_BACK)) continue;
@@ -2198,6 +2199,45 @@ static void test_moves(void) {
     CHECK(!key_is_free(F4, F4, F1, binds, 3));
 }
 
+/* UPDATES: what a press asks the caller for, and that an install asks first. */
+static void test_updates(void) {
+    static uint32_t px[480 * 272];
+    menu_image img = { px, 480, 272, 0 };
+    menu_state m;
+    int fx;
+#define PRESS(k) (fx = menu_update(&m, (k), 0), menu_update(&m, 0, 0), fx)
+    menu_init(&m, 60, 0);
+    CHECK(menu_is_hidden(&m, MENU_UPDATE));
+    m.hidden[MENU_UPDATE] = 0;
+    PRESS(MI_TOGGLE);
+    m.sel = MENU_UPDATE;
+    CHECK(PRESS(MI_CONFIRM) == 0 && m.page == MENU_PAGE_UPDATE && m.sel == MENU_UPD_GO);
+    snprintf(m.upd_now, sizeof m.upd_now, "Plus2-RA2"); snprintf(m.upd_next, sizeof m.upd_next, "Plus2-RA3");
+    snprintf(m.upd_why, sizeof m.upd_why, "GitHub could not be reached. Check the internet connection.");
+    m.upd_notes = "One thing\nAnother thing that is long enough to need a second line on the page, because it says so much about so little";
+    for (m.upd_state = UP_OFF; m.upd_state <= UP_FAILED; m.upd_state++) {
+        const int busy = m.upd_state == UP_OFF || m.upd_state == UP_CHECKING || m.upd_state == UP_LOADING;
+        menu_draw(&m, &img, 60, "F1");
+        if (m.upd_state == UP_READY) {
+            CHECK(PRESS(MI_CONFIRM) == 0 && m.confirm == MENU_UPD_GO && m.open);
+            menu_draw(&m, &img, 60, "F1");
+            CHECK(PRESS(MI_BACK) == 0 && !m.confirm && m.page == MENU_PAGE_UPDATE);
+            CHECK(tap(&m, MENU_UPD_GO, 0) == 0 && m.confirm && tap(&m, MENU_UPD_GO, 0) == MFX_NETWORK && !m.confirm);
+            PRESS(MI_CONFIRM); PRESS(MI_DOWN);
+            CHECK(!m.confirm && m.sel == MENU_UPD_AUTO);
+            m.sel = MENU_UPD_GO;
+            PRESS(MI_CONFIRM);
+        }
+        m.net_changed = 0;
+        CHECK(PRESS(MI_CONFIRM) == (busy ? 0 : MFX_NETWORK) && (busy || m.net_changed == MENU_UPD_GO));
+        CHECK(PRESS(MI_LEFT) == 0);
+    }
+    m.sel = MENU_UPD_AUTO;
+    CHECK(PRESS(MI_CONFIRM) == MFX_NETWORK && m.net_changed == MENU_UPD_AUTO && m.upd_auto);
+    CHECK(PRESS(MI_BACK) == 0 && m.sel == MENU_UPDATE);
+#undef PRESS
+}
+
 /* HUD > HUD SIZE: 100 to 50 in steps of 5; hud_size= in Plus1.ini. */
 static void test_hud_size(void) {
     int p = 100;
@@ -2255,6 +2295,7 @@ int main(void) {
     test_camera_hooks();
     test_touch_host();
     test_layout();
+    test_updates();
     test_lockon_step();
     test_pad_ini();
     test_pad_inputs();

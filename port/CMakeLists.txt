@@ -93,6 +93,7 @@ add_executable(psp2i
     host/choice_prompt.c
     host/achievements.c
     host/badges.c
+    host/update.c
     host/plugins.c
     host/discs.c
     host/voices.c
@@ -122,6 +123,7 @@ target_sources(psp2i PRIVATE
     host/online/online_inet.c
     host/online/online_matching.c)
 target_link_libraries(psp2i PRIVATE psp2i_enet psp2i_net)
+set_source_files_properties(host/update.c PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/recomp_achievements/third_party/cjson)   # cJSON, which psp2i_ra holds
 if(WIN32)
     target_link_libraries(psp2i PRIVATE bcrypt)
 endif()
@@ -425,6 +427,10 @@ add_executable(test_achievements tests/test_achievements.c host/achievements.c h
 target_include_directories(test_achievements PRIVATE host ${PLUS1_VERSION_DIR})
 target_link_libraries(test_achievements PRIVATE psprecomp psp2i_ra)
 add_test(NAME test_achievements COMMAND test_achievements)
+add_executable(test_update tests/test_update.c host/update.c)   # the updater against a pretend GitHub
+target_include_directories(test_update PRIVATE host)
+target_link_libraries(test_update PRIVATE psp2i_ra psp2i_net)
+add_test(NAME test_update COMMAND test_update)
 add_executable(test_texture_pack tests/test_texture_pack.c host/texture_pack.c host/texscale.c)
 target_include_directories(test_texture_pack PRIVATE host)
 target_link_libraries(test_texture_pack PRIVATE psprecomp)

@@ -5,6 +5,7 @@
  * MIT License (see LICENSE at the repository root). */
 #include "menu.h"
 #include "ui.h"
+#include "update.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -17,6 +18,7 @@ static const char *const NAMES[MENU_ITEMS] = {
     [MENU_GRAPHICS] = "Graphics", [MENU_HUD] = "HUD", [MENU_AUDIO] = "Audio", [MENU_NETWORK] = "Network", [MENU_RA] = "RetroAchievements",
     [MENU_FONT] = "Font", [MENU_CONTROLS] = "Controls", [MENU_TESTS] = "Tests", [MENU_PLUGINS] = "Plugins",
     [MENU_PLUGIN_SETTINGS] = "Plugin settings", [MENU_RESTART] = "Restart game", [MENU_QUIT] = "Quit game", [MENU_CLOSE] = "Close",
+    [MENU_UPDATE] = "Updates", [MENU_UPD_GO] = "Look for a new version", [MENU_UPD_AUTO] = "Look at every start",
     [MENU_HUD_SIZE] = "HUD size", [MENU_HIDE_HUD] = "Hide HUD", [MENU_MULTIPLIERS] = "Multiplier text", [MENU_TIMER] = "Timer",
     [MENU_BUBBLES] = "Speech bubbles",
     [MENU_MASTER_VOL] = "Master volume", [MENU_MUSIC_VOL] = "Music volume", [MENU_VOICE_VOL] = "Voices volume",
@@ -56,6 +58,8 @@ static const char *const HELP[MENU_ITEMS] = {
     [MENU_TESTS] = "Experiments for 60 and 120 FPS. Off unless you are testing them.",
     [MENU_PLUGINS] = "Switch plugins on and off.",
     [MENU_PLUGIN_SETTINGS] = "The settings your plugins offer.",
+    [MENU_UPDATE] = "New versions of this fork: what is new, and installing them.",
+    [MENU_UPD_AUTO] = "The game asks GitHub for a newer version when it starts. Nothing is downloaded until you say so.",
     [MENU_RESTART] = "Close the game and start it again, for the settings that need it.",
     [MENU_QUIT] = "Close the game. Save in the game first.",
     [MENU_CLOSE] = "Back to the game. Your settings are saved already.",
@@ -123,6 +127,7 @@ static const char *page_title(const menu_state *m) {
     case MENU_PAGE_NETWORK:  return "Network";
     case MENU_PAGE_RA:       return "RetroAchievements";
     case MENU_PAGE_RA_LIST:  return "Achievements";
+    case MENU_PAGE_UPDATE:   return "Updates";
     case MENU_PAGE_CONTROLS: return "Controls";
     case MENU_PAGE_KEYS:     return "Controls  >  Keyboard/mouse";
     case MENU_PAGE_PAD:      return "Controls  >  Controller";
@@ -153,6 +158,7 @@ static int is_on(const menu_state *m, int i) {
     case MENU_TEX_SCALE:    return m->tex_scale;
     case MENU_AUTO_HDR:     return m->auto_hdr;
     case MENU_INTERP:       return m->interp;
+    case MENU_UPD_AUTO:     return m->upd_auto;
     case MENU_LOAD_MODELS:  return m->load_models;
     default: {
         const int k = i >= MENU_PLUGIN_FIRST && i < MENU_PLUGINS_BACK ? menu_plugin_at(m, m->plugin_first + i - MENU_PLUGIN_FIRST) : -1;
@@ -305,6 +311,17 @@ static void draw_fps(const ui *u, const menu_state *m, float y, int pick) {
     }
 }
 
+static const char *update_action(const menu_state *m, char *out, size_t cap) {
+    switch (m->upd_state) {
+    case UP_CHECKING: return "Looking...";
+    case UP_FOUND:    snprintf(out, cap, "Download %s", m->upd_next); return out;
+    case UP_LOADING:  return "Downloading...";
+    case UP_READY:    snprintf(out, cap, "Install %s", m->upd_next); return out;
+    case UP_FAILED:   return "Try again";
+    default:          return "Look for a new version";
+    }
+}
+
 static void draw_row(const ui *u, const menu_state *m, int i, float y, int pick) {
     char v[80];
     const char *name = NAMES[i] ? NAMES[i] : "Back";
@@ -317,6 +334,8 @@ static void draw_row(const ui *u, const menu_state *m, int i, float y, int pick)
         name = menu_plugin_count(m) <= 0 ? (m->plugin_mode ? "No plugin settings" : "No plugins") : k >= 0 && m->plugin_label ? m->plugin_label(k) : "?";
     }
     if (i == MENU_RA_SIGN && m->ra_in) name = "Sign out";
+    char act[48];
+    if (i == MENU_UPD_GO) name = update_action(m, act, sizeof act);
     if (!NAMES[i] && kind == MK_ACTION) arrow(u, x + 2.0f, y + MENU_ROW_H / 2, 2.4f, 0, pick ? UI_AMBER : UI_DIM);
     ui_text_cut(u, pick ? UI_BOLD : UI_REGULAR, BODY, !NAMES[i] && kind == MK_ACTION ? x + 9.0f : x, ty, MENU_VALUE_X - x - 10.0f, name, pick ? UI_WHITE : UI_TEXT);
 
@@ -421,6 +440,55 @@ static void draw_ra_list(const ui *u, const menu_state *m) {
     scroll_bar(u, MENU_CARDS_Y + 1.0f, MENU_CARD_H * MENU_RA_ROWS - 3.0f, m->ra_first, MENU_RA_ROWS, n);
 }
 
+/* UPDATES, under its rows: the versions, how far a download is, what is new. */
+static void draw_update(const ui *u, const menu_state *m, float y) {
+    const float x = MENU_RIGHT_X + 10.0f, w = MENU_RIGHT_W - 20.0f, h = MENU_BODY_Y + MENU_BODY_H - 8.0f - y;
+    char t[96];
+    ui_box(u, x, y, w, h, 0, 5, 0, 5, 0xA00A2242u, 0xA0061429u, UI_EDGE_LO, 0.5f);
+    snprintf(t, sizeof t, "This version: %s", m->upd_now);
+    ui_text(u, UI_REGULAR, BODY, x + 10.0f, y + 7.0f, t, UI_TEXT);
+    const char *s = m->upd_state == UP_LATEST ? "This is the newest version." : m->upd_state == UP_READY ? "Downloaded and checked." : "";
+    if (m->upd_state == UP_FOUND || m->upd_state == UP_LOADING || m->upd_state == UP_READY) {
+        snprintf(t, sizeof t, "New: %s", m->upd_next);
+        ui_text_right(u, UI_BOLD, BODY, x + w - 12.0f, y + 7.0f, t, UI_AMBER);
+    } else if (s[0]) ui_text_right(u, UI_BOLD, BODY, x + w - 12.0f, y + 7.0f, s, UI_GREEN);
+    float ty = y + 21.0f;
+    if (m->upd_state == UP_LOADING) {
+        bar(u, x + 10.0f, ty, w - 56.0f, 7.0f, (float)m->upd_percent / 100.0f, 0xFF1F78C8u, 0xFF7FD2FFu);
+        snprintf(t, sizeof t, "%d%%", m->upd_percent);
+        ui_text_right(u, UI_BOLD, BODY, x + w - 12.0f, ty + 0.6f, t, UI_WHITE);
+        ty += 14.0f;
+    } else if (m->upd_state == UP_READY) {
+        ui_text(u, UI_REGULAR, BODY, x + 10.0f, ty, s, UI_GREEN);
+        ty += 14.0f;
+    } else if (m->upd_state == UP_FAILED) {
+        const char *next = m->upd_why;
+        while (*next) {
+            const char *line = next;
+            snprintf(t, sizeof t, "%.*s", ui_wrap(UI_REGULAR, BODY, w - 20.0f, line, &next), line);
+            ui_text(u, UI_REGULAR, BODY, x + 10.0f, ty, t, UI_ORANGE);
+            ty += 11.0f;
+        }
+        return;
+    }
+    if (!m->upd_notes || !m->upd_notes[0] || (m->upd_state != UP_FOUND && m->upd_state != UP_LOADING && m->upd_state != UP_READY)) return;
+    ui_text(u, UI_BOLD, SMALL, x + 10.0f, ty, "What is new", UI_CYAN);
+    ty += 12.0f;
+    for (const char *p = m->upd_notes; *p && ty < y + h - 8.0f; ) {
+        char line[400];
+        const int n = (int)strcspn(p, "\n");
+        snprintf(line, sizeof line, "%.*s", n, p);
+        p += n + (p[n] == '\n');
+        ui_round(u, x + 11.0f, ty + 2.0f, 2.4f, 2.4f, 1.2f, UI_AMBER, UI_AMBER, 0, 0);
+        for (const char *next = line; *next && ty < y + h - 8.0f; ty += 10.0f) {
+            const char *from = next;
+            snprintf(t, sizeof t, "%.*s", ui_wrap(UI_REGULAR, SMALL, w - 34.0f, from, &next), from);
+            ui_text(u, UI_REGULAR, SMALL, x + 18.0f, ty, t, UI_TEXT);
+        }
+        ty += 1.5f;
+    }
+}
+
 /* What a leave-the-game item, FONT or CLOSE shows at the right. */
 static void draw_single(const ui *u, const menu_state *m) {
     const float cx = MENU_RIGHT_X + MENU_RIGHT_W / 2, y = MENU_BODY_Y + 70.0f;
@@ -507,7 +575,13 @@ static void draw_help(const ui *u, const menu_state *m) {
     else if (m->key_msg && m->page == MENU_PAGE_KEYS)     { s = "Up, Down and Circle need at least one key."; c = UI_ORANGE; }
     else if (m->pad_msg && m->page == MENU_PAGE_PAD)      { s = "Settings menu needs at least one button."; c = UI_ORANGE; }
     else if (m->net_edit)                                 { s = "Type on the keyboard, or change each letter with the D-pad's up and down."; c = UI_ORANGE; }
-    else if (m->confirm)                                  { s = "Anything you have not saved in the game is lost."; c = UI_ORANGE; }
+    else if (m->confirm)                                  { s = m->confirm == MENU_UPD_GO ? "The game closes, updates itself and starts again. Anything you have not saved in the game is lost. Accept again to go on."
+                                                                                          : "Anything you have not saved in the game is lost."; c = UI_ORANGE; }
+    else if (m->sel == MENU_UPD_GO && m->page == MENU_PAGE_UPDATE)
+        s = m->upd_state == UP_FOUND ? "Downloads the new version, about 110 MB. You can go on playing; it is installed when you say so."
+          : m->upd_state == UP_LOADING ? "You can close this menu and go on playing."
+          : m->upd_state == UP_READY ? "Closes the game, installs the new version and starts it again. It takes a few minutes. Saves and settings stay."
+          : "Asks GitHub whether there is a newer version of this fork.";
     else if (m->sel == MENU_FRAME_RATE && (m->fps == 120 || (m->fps == 60 && m->interp))) {
         if (m->interp) snprintf(line, sizeof line, "%d FPS: the game runs at %d, with blended pictures between.", m->fps, m->fps / 2);
         else           snprintf(line, sizeof line, "120 FPS makes the game crash. Choose 60.");
@@ -575,6 +649,8 @@ void menu_draw(const menu_state *m, menu_image *img, int game_fps, const char *h
         if (in) ui_box(u, x, y + 1.5f, 2.2f, h - 3.0f, 0, 0, 0, 0, UI_AMBER, UI_AMBER, 0, 0);
         ui_text_cut(u, in ? UI_BOLD : UI_REGULAR, 8.8f, x + 9.0f, y + h / 2 - 3.2f, w - 16.0f, NAMES[i],
                     in ? UI_WHITE : m->page == MENU_PAGE_MAIN ? UI_TEXT : UI_DIM);
+        if (i == MENU_UPDATE && !in && (m->upd_state == UP_FOUND || m->upd_state == UP_READY))      /* there is one */
+            ui_round(u, x + w - 11.0f, y + h / 2 - 2.5f, 5.0f, 5.0f, 2.5f, UI_AMBER, UI_ORANGE, 0, 0);
         if (in && menu_opens_page(i) >= 0) arrow(u, x + w - 7.0f, y + h / 2, 2.4f, 1, m->page == MENU_PAGE_MAIN ? UI_AMBER : UI_EDGE);
     }
 
@@ -600,6 +676,7 @@ void menu_draw(const menu_state *m, menu_image *img, int game_fps, const char *h
             snprintf(line, sizeof line, "%d-%d of %d", page.plugin_first + 1, page.plugin_first + MENU_PLUGIN_ROWS, pn);
             ui_text_right(u, UI_REGULAR, SMALL, PG_R - 14.0f, MENU_BODY_Y + 5.0f, line, UI_TEXT);
         }
+        if (page.page == MENU_PAGE_UPDATE) draw_update(u, &page, MENU_ROWS_Y + (float)n * MENU_ROW_H + 6.0f);
         if (page.page == MENU_PAGE_RA) draw_ra_summary(u, &page, MENU_ROWS_Y + (float)n * MENU_ROW_H + 10.0f);
     }
     if (look) ui_box(u, MENU_RIGHT_X + 1.0f, MENU_BODY_Y + 15.0f, MENU_RIGHT_W - 2.0f, MENU_BODY_H - 16.0f, 0, 0, 0, 6, 0x5A081A36u, 0x5A081A36u, 0, 0);

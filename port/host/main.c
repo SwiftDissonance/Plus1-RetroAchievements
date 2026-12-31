@@ -41,6 +41,7 @@ void psp_recomp_register(void);   /* the generated code's dispatch table (gen/re
 #include "choice_prompt.h"
 #include "achievements.h"
 #include "ui_layer.h"
+#include "update.h"
 #include "boss_fade.h"
 #include "list_page.h"
 #include "camera.h"
@@ -504,7 +505,7 @@ static void compose_shot(void) {   /* a test's picture: everything in it */
 static void ui_window(void);       /* ui_compose for the window as it is now */
 
 static uint64_t g_quit_at;
-static int g_restart;
+static int g_restart;                    /* 1: start the game again at the end; 2: start the update's setup */
 static volatile long g_prof_keyed, g_prof_keyon;   /* (Windows: LONG, the same type) */
 static volatile unsigned long long g_close_at;    /* (Windows: ULONGLONG, the same type) */
 #ifdef _WIN32
@@ -1062,10 +1063,14 @@ static void net_to_menu(void) {
     snprintf(g_menu.net_port, sizeof g_menu.net_port, "%d", p);
 }
 
+static void update_from_menu(void);
 static void net_changed(void) {
     switch (g_menu.net_changed) {
     case MENU_RA_SIGN:
         ach_from_menu(&g_menu);
+        break;
+    case MENU_UPD_GO: case MENU_UPD_AUTO:
+        update_from_menu();
         break;
     case MENU_NET_SERVER:
         online_set_server(g_menu.net_server);
@@ -2187,6 +2192,8 @@ static int autohdr_set(int on) {
 #endif
 static int g_fps_saved;
 static int g_fps_from_key;                /* frame_rate= was read: it wins over an old build's fps= */
+static int g_update_test;                 /* update_test=on, only by hand and until the file is next saved: update_as_old */
+static int g_update_check = 1;            /* update_check=: ask for a new version at every start */
 static int g_fps_counter_saved;           /* fps_counter= (menu GRAPHICS > FPS COUNTER): on/off, off when missing */
 static int g_vol_saved[VOL_N] = { VOL_STEPS, VOL_STEPS, VOL_STEPS, VOL_STEPS, VOL_STEPS };
 static int g_att_saved = ATT_DEFAULT;
@@ -2257,6 +2264,8 @@ static int display_load(void) {
         else if (!strncmp(line, "fxaa=", 5)) g_fxaa_saved = !strncmp(line + 5, "on", 2);
         else if (!strncmp(line, "crop_16_9=", 10)) g_crop_saved = strncmp(line + 10, "off", 3) != 0;
         else if (!strncmp(line, "texture_scaling=", 16)) g_tscale_saved = strncmp(line + 16, "off", 3) != 0;
+        else if (!strncmp(line, "update_test=", 12)) g_update_test = !strncmp(line + 12, "on", 2);
+        else if (!strncmp(line, "update_check=", 13)) g_update_check = strncmp(line + 13, "off", 3) != 0;
         else if (!strncmp(line, "fps_counter=", 12)) g_fps_counter_saved = !strncmp(line + 12, "on", 2);
         else if (!strncmp(line, "d3d11_scale=", 12)) {
             const int v = atoi(line + 12);
@@ -2382,6 +2391,7 @@ static void display_write(FILE *f, int res) {
     fprintf(f, "mission_timer=%s\n", g_timer ? "on" : "off");
     fprintf(f, "; the FPS counter in the corner (menu GRAPHICS > FPS COUNTER): on, or off (the default); --show-fps / --hide-fps override it for one run\n");
     fprintf(f, "fps_counter=%s\n", g_fps_counter_saved ? "on" : "off");
+    fprintf(f, "; update_check (menu UPDATES > LOOK AT EVERY START): on = the game asks GitHub at every start whether there is a newer version of this fork; it downloads nothing by itself\nupdate_check=%s\n", g_update_check ? "on" : "off");
     if (g_fps_saved) {
         fprintf(f, "; frame rate at start (menu FRAME RATE): 30 or 60; 120 only with interpolation= (the game itself crashes at 120); --fps overrides\n");
         fprintf(f, "frame_rate=%s\n", g_fps_saved == 120 ? "120"
@@ -2536,6 +2546,39 @@ static void fps_guard(void) {
     fprintf(stderr, "framerate: 120 fps is switched off (the game crashes at it): 60 now (saved)\n");
 }
 
+#ifdef _WIN32
+static int setup_prepare(const char *setup);
+#else
+static int setup_prepare(const char *setup) { (void)setup; return 0; }
+#endif
+static update_info g_update;
+static void update_from_menu(void) {
+    if (g_menu.net_changed == MENU_UPD_AUTO) {
+        g_update_check = g_menu.upd_auto;
+        if (!g_headless) display_save(g_res_saved);
+        return;
+    }
+    if (g_update.state == UP_FOUND || (g_update.state == UP_FAILED && g_update.retry == UP_LOADING)) update_download();
+    else if (g_update.state == UP_READY) {
+        const char *setup = update_ready();
+        if (setup && setup_prepare(setup)) { g_restart = 2; g_menu.open = 0; gamelog_note("exit: installing the update %s", g_update.next); }
+    } else update_check(0);
+}
+static void updates_step(void) {
+    if (update_step(&g_update)) {
+        char line[120];
+        snprintf(line, sizeof line, "Version %s is out: %s > Updates", g_update.next, g_menu_key_name);
+        notice_post(line, 9000);
+    }
+    g_menu.upd_state = g_update.state;
+    g_menu.upd_percent = g_update.percent;
+    g_menu.upd_auto = g_update_check;
+    snprintf(g_menu.upd_now, sizeof g_menu.upd_now, "%s", g_update.now);
+    snprintf(g_menu.upd_next, sizeof g_menu.upd_next, "%s", g_update.next);
+    snprintf(g_menu.upd_why, sizeof g_menu.upd_why, "%s", g_update.why);
+    g_menu.upd_notes = g_update.notes;
+}
+
 static void menu_step(void) {
     static uint32_t menu_block;
     uint32_t psp = g_script_bits | g_pad_own, latched = g_host_latched;   /* the controller's own layout, whatever is bound */
@@ -2554,6 +2597,7 @@ static void menu_step(void) {
     static int stick;
     menu_stick(&stick, &ax, &ay);
     fps_guard();
+    updates_step();
     g_menu.rate = psp_sched_vblank_rate();
     uint32_t held = menu_inputs(psp, ax, ay) | g_host_held;
     if (pad_menu_held(&g_menu.pad, input_sdl_held(), g_jp.open || g_cp.open || plugins_choice_open() ? 2 : g_menu.open, &menu_block)) held |= MI_TOGGLE;
@@ -2738,6 +2782,7 @@ static void menu_step(void) {
         snprintf(g_menu.model_note, sizeof g_menu.model_note, "WORKING...");
         modelx_extract(dir, g_menu.model_note, sizeof g_menu.model_note);
     }
+    if (g_restart == 2 && !g_quit_at) fx |= MFX_QUIT;    /* UPDATES > INSTALL (update_from_menu) */
     if (fx & MFX_QUIT) {
 
         g_quit_at = psp_sched_now_us() ? psp_sched_now_us() : 1;
@@ -2745,7 +2790,7 @@ static void menu_step(void) {
 #ifdef _WIN32
         if (g_wnd) ShowWindow(g_wnd, SW_HIDE);
 #endif
-        g_restart = (fx & MFX_RESTART) != 0;
+        if (g_restart != 2) g_restart = (fx & MFX_RESTART) != 0;
         fprintf(stderr, "menu: %s game\n", g_restart ? "restart" : "quit");
         gamelog_note(g_restart ? "exit: RESTART GAME from the engine menu" : "exit: QUIT GAME from the engine menu");
         psp_request_exit();
@@ -4234,6 +4279,29 @@ static void restart_self(void) {
     }
 }
 
+/* The downloaded setup on this folder: it waits for this program to end, updates, and starts the game again. */
+static wchar_t g_setup_cmd[2400];
+static int setup_prepare(const char *setup) {
+    wchar_t exe[MAX_PATH], path[1100];
+    if (!GetModuleFileNameW(NULL, exe, MAX_PATH) || !MultiByteToWideChar(CP_ACP, 0, setup, -1, path, 1100)) return 0;
+    wchar_t *s = wcsrchr(exe, L'\\');
+    if (!s) return 0;
+    *s = 0;
+    for (s = path; *s; s++) if (*s == L'/') *s = L'\\';
+    swprintf(g_setup_cmd, 2400, L"\"%ls\" /update /dir \"%ls\" /wait %lu", path, exe, (unsigned long)GetCurrentProcessId());
+    return 1;
+}
+static void setup_start(void) {
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    if (CreateProcessW(NULL, g_setup_cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    } else gamelog_note("[update] the setup did not start (error %lu)", GetLastError());
+}
+
 static void wait_for_restarted_parent(void) {
     char v[16];
     const DWORD n = GetEnvironmentVariableA("PSP2I_RESTART_PID", v, sizeof v);
@@ -4873,6 +4941,17 @@ int main(int argc, char **argv) {
     }
     if (g_headless) menu_hide(&g_menu, MENU_RA);
     else ach_init(g_profile, iso, gamelog_note);       /* achievements.c: RetroAchievements */
+#ifdef PSP2I_PROD
+    if (!g_headless && g_local_player <= 1) {          /* update.c: only an install made by the setup can update itself */
+        update_init(dir, PLUS1_VERSION, NULL, gamelog_note);
+        if (g_update_test) update_as_old();
+        update_step(&g_update);
+        if (g_update.state != UP_OFF) {
+            g_menu.hidden[MENU_UPDATE] = 0;
+            if (g_update_check) update_check(5000);
+        }
+    }
+#endif
     psp_sched_set_vblank_hook(on_vblank);
 
     int rc;
@@ -4898,7 +4977,7 @@ int main(int argc, char **argv) {
     else if (g_quit_at) gamelog_note("exit: QUIT GAME; the game stopped after %llu ms",
                                    (unsigned long long)((psp_sched_now_us() - g_quit_at) / 1000));
 #endif
-    if (!g_headless) ach_shutdown();
+    if (!g_headless) { ach_shutdown(); update_shutdown(); }
     plugins_shutdown();
     tpack_shutdown();                                  /* the texture pack's numbers into the game log */
     report();
@@ -4920,7 +4999,8 @@ int main(int argc, char **argv) {
 
     fflush(NULL);
     stickykeys_restore();
-    if (g_restart) restart_self();
+    if (g_restart == 2) setup_start();
+    else if (g_restart) restart_self();
     if (g_close_at || g_quit_at) TerminateProcess(GetCurrentProcess(), (UINT)rc);
 #endif
     return rc;

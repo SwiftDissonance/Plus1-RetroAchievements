@@ -30,7 +30,7 @@ Nothing from the game is in this repository. The game's code is generated from y
 
 After that, `build_port.bat` on its own is enough. Use `regen` again only when you change the recompiler or one of these files in `port\`: `hooks.txt`, `fixes.txt`, `switches.txt`, `fps30.txt`, `siteload.txt`.
 
-The release's name, shown in the logs and the setups, is the one line of `VERSION` at the top of the repository.
+The release's name, shown in the logs and the setups, is the one line of `VERSION` at the top of the repository. The updater (`port/host/update.c`) goes by the number after `-RA`: it has to go up with every release, and the release's tag has to be the same as `VERSION`. To try an update without a newer release, put `update_test=on` in `Plus1.ini`: the newest release then counts as newer.
 
 ## The other scripts
 

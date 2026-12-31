@@ -32,7 +32,8 @@ enum { MENU_GRAPHICS, MENU_HUD,
        MENU_NETWORK, MENU_NET_SERVER, MENU_NET_ACCOUNT, MENU_NET_PASSWORD, MENU_NET_SAVED, MENU_NET_HOST_PORT, MENU_NET_JOIN, MENU_PSN_MISSIONS, MENU_NETWORK_BACK,
        MENU_RA, MENU_RA_USER, MENU_RA_PASSWORD, MENU_RA_SIGN, MENU_RA_LIST, MENU_RA_BACK,
        MENU_RA_FIRST, MENU_RA_LIST_BACK = MENU_RA_FIRST + MENU_RA_ROWS,
-       MENU_FONT, MENU_CONTROLS, MENU_TESTS, MENU_PLUGINS, MENU_PLUGIN_SETTINGS, MENU_RESTART, MENU_QUIT, MENU_CLOSE,
+       MENU_UPD_GO, MENU_UPD_AUTO, MENU_UPD_BACK,
+       MENU_FONT, MENU_CONTROLS, MENU_TESTS, MENU_PLUGINS, MENU_PLUGIN_SETTINGS, MENU_UPDATE, MENU_RESTART, MENU_QUIT, MENU_CLOSE,
        MENU_RS_ON, MENU_RS_SPEED, MENU_RS_SPEED_Y, MENU_DEADZONE, MENU_MOUSE_CAM, MENU_KEYS, MENU_PAD, MENU_SWAP_OC, MENU_PC_TYPING, MENU_LOCKON, MENU_TOUCH_COLOR, MENU_TOUCH_ALPHA, MENU_CONTROLS_BACK,
        MENU_TEST_TICKS, MENU_TEST_LOGIC, MENU_TESTS_BACK,
        MENU_FRAME_RATE, MENU_FPS_FIXES, MENU_FPS_COUNTER, MENU_RESOLUTION, MENU_CROP, MENU_RENDER_SCALE, MENU_D3D_SCALE, MENU_FXAA, MENU_TEX_SCALE, MENU_AUTO_HDR, MENU_RENDERER, MENU_DRAW_DIST, MENU_VERTEX_WORK, MENU_INTERP,
@@ -41,7 +42,7 @@ enum { MENU_GRAPHICS, MENU_HUD,
        MENU_KEY_FIRST, MENU_KEYS_RESET = MENU_KEY_FIRST + 17, MENU_KEYS_BACK,
        MENU_PAD_FIRST, MENU_PAD_RESET = MENU_PAD_FIRST + PADR_N, MENU_PAD_BACK,
        MENU_ITEMS };
-enum { MENU_PAGE_MAIN, MENU_PAGE_CONTROLS, MENU_PAGE_TESTS, MENU_PAGE_GRAPHICS, MENU_PAGE_KEYS, MENU_PAGE_PAD, MENU_PAGE_PLUGINS, MENU_PAGE_AUDIO, MENU_PAGE_NETWORK, MENU_PAGE_HUD, MENU_PAGE_RA, MENU_PAGE_RA_LIST };
+enum { MENU_PAGE_MAIN, MENU_PAGE_CONTROLS, MENU_PAGE_TESTS, MENU_PAGE_GRAPHICS, MENU_PAGE_KEYS, MENU_PAGE_PAD, MENU_PAGE_PLUGINS, MENU_PAGE_AUDIO, MENU_PAGE_NETWORK, MENU_PAGE_HUD, MENU_PAGE_RA, MENU_PAGE_RA_LIST, MENU_PAGE_UPDATE };
 
 int menu_page_of(int item);
 
@@ -125,7 +126,7 @@ enum {
 /* SETTINGS > NETWORK changed something: net_changed says which item (MENU_NET_SERVER,
    MENU_NET_ACCOUNT, MENU_NET_PASSWORD (the account of the Internet server shown),
    MENU_NET_HOST_PORT, MENU_NET_JOIN, MENU_NET_SAVED with net_action and net_target); the caller saves it.
-   SETTINGS > RETROACHIEVEMENTS uses it too: MENU_RA_SIGN (sign in or out), and MENU_RA_USER, MENU_RA_PASSWORD (typed: nothing to do). Bit 31: every other bit is taken. */
+   SETTINGS > RETROACHIEVEMENTS uses it too: MENU_RA_SIGN (sign in or out), and MENU_RA_USER, MENU_RA_PASSWORD (typed: nothing to do), and SETTINGS > UPDATES: MENU_UPD_GO, MENU_UPD_AUTO. Bit 31: every other bit is taken. */
 #define MFX_NETWORK ((int)0x80000000u)
 
 #define NET_TEXT  64   /* an address field, NUL included */
@@ -238,9 +239,15 @@ typedef struct {
     int      ra_tab;                        /* RA_ALL.. */
     int      (*ra_row)(int i, menu_ra_row *out);   /* 0: no such row */
     const uint32_t *(*ra_badge)(int id);    /* its picture, 64 x 64 (0xAARRGGBB), or NULL; called for what is on the screen */
+    /* SETTINGS > UPDATES (set by the caller, update.h; hidden until it shows it) */
+    int      upd_state;                     /* UP_* */
+    int      upd_percent;
+    int      upd_auto;                      /* asks at every start */
+    char     upd_now[24], upd_next[24], upd_why[120];
+    const char *upd_notes;                  /* lines */
     uint8_t  hidden[MENU_ITEMS];
     int      view;                          /* the page's first line shown (menu_layout) */
-    int      confirm;                       /* RESTART GAME or QUIT GAME pressed once: again does it */
+    int      confirm;                       /* RESTART GAME, QUIT GAME or an update's install pressed once: again does it */
 
     uint32_t prev;
     int      hold;        /* steps up or down has been held; left or right on a slider */

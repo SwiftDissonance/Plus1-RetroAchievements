@@ -24,7 +24,13 @@
  *                   /dir <folder> [/noshortcut] [/noservershortcut] [/nobuildtools]
  * prints what it does and exits 0 (done), 1 (failed) or 2 (bad arguments or discs).
  * /noservershortcut: no server shortcut. /nobuildtools: after the build, delete Zig and its cache
- * (build\zig, build\work\zigcache; the window's "Keep the build tools" box unticked). */
+ * (build\zig, build\work\zigcache; the window's "Keep the build tools" box unticked).
+ *
+ * An update, as the game starts it (port/host/update.c, main.c setup_start):
+ *   InfinityPlus1_Setup.exe /update /dir <folder> [/wait <process id>]
+ * the window, on an install that is there: waits for that process (the game) to end, installs without
+ * a click, keeps the shortcuts and the build tools as they are, then starts the game and closes. When something
+ * is wrong it stays open and says so. */
 #define WIN32_LEAN_AND_MEAN
 #ifndef UNICODE
 #define UNICODE
@@ -77,6 +83,10 @@ static HFONT g_font, g_bold, g_big;
 static int g_dpi = 96;
 static int g_cli;
 static volatile LONG g_cancel;
+static int g_update;                /* /update: starts and ends by itself */
+static HANDLE g_wait_for;           /* the game that is still closing */
+static ULONGLONG g_wait_until;
+#define ID_UPDATE_TIMER 99
 static int g_state;                 /* 0 ready, 1 installing, 2 done, 3 failed */
 static int g_closing;
 static HANDLE g_logfile = INVALID_HANDLE_VALUE;
@@ -1750,6 +1760,13 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         layout();
         return 0;
     case WM_TIMER:
+        if (wp == ID_UPDATE_TIMER) {
+            if (g_wait_for && WaitForSingleObject(g_wait_for, 0) == WAIT_TIMEOUT && GetTickCount64() < g_wait_until) return 0;
+            KillTimer(h, wp);
+            if (g_wait_for) { CloseHandle(g_wait_for); g_wait_for = NULL; }
+            start_install();
+            return 0;
+        }
         KillTimer(h, wp);
         if (wp >= 1 && wp <= NF && g_state != 1) validate((int)wp - 1);
         return 0;
@@ -1779,6 +1796,14 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         ShowWindow(g_folder, g_state == 2 ? SW_SHOW : SW_HIDE);
         update_buttons();
         if (g_state == 3 && !g_closing && !g_details) set_details(1);   /* a failure: show why */
+        if (g_update && g_state == 2 && !g_closing) {     /* the game again; its own start removes this file */
+            wchar_t exe[PATHN];
+            swprintf(exe, PATHN, L"%ls\\InfinityPlus1.exe", g_done_dir);
+            ShellExecuteW(h, L"open", exe, NULL, g_done_dir, SW_SHOWNORMAL);
+            DestroyWindow(h);
+            return 0;
+        }
+        g_update = 0;                                     /* it failed: from here on as any setup */
         if (g_closing) DestroyWindow(h);
         else if (g_state == 2) SetFocus(g_install);
         return 0;
@@ -1942,6 +1967,25 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     apply_theme(g_wnd);
     fit_window(base_height());
     prefill();
+    if (argc > 1 && argv && !_wcsicmp(argv[1], L"/update")) {
+        wchar_t dir[PATHN] = L"", tools[PATHN + 16];
+        DWORD pid = 0;
+        for (int i = 2; i + 1 < argc; i += 2) {
+            if (!_wcsicmp(argv[i], L"/dir")) wcsncpy_s(dir, PATHN, argv[i + 1], _TRUNCATE);
+            else if (!_wcsicmp(argv[i], L"/wait")) pid = wcstoul(argv[i + 1], NULL, 10);
+        }
+        trim_path(dir);
+        for (int i = 0; i < NF; i++) SetWindowTextW(g_edit[i], i == F_DIR ? dir : L"");
+        swprintf(tools, PATHN + 16, L"%ls\\build\\zig", dir);
+        SendMessageW(g_shortcut, BM_SETCHECK, BST_UNCHECKED, 0);          /* those there keep working */
+        SendMessageW(g_srvshortcut, BM_SETCHECK, BST_UNCHECKED, 0);
+        SendMessageW(g_keeptools, BM_SETCHECK, dir_exists(tools) ? BST_CHECKED : BST_UNCHECKED, 0);
+        SetWindowTextW(g_wnd, L"\x221E+1 Update");
+        g_update = 1;
+        g_wait_for = pid ? OpenProcess(SYNCHRONIZE, FALSE, pid) : NULL;
+        g_wait_until = GetTickCount64() + 60000;
+        SetTimer(g_wnd, ID_UPDATE_TIMER, 300, NULL);
+    }
     for (int i = 0; i < NF; i++) validate(i);
     {   /* centred on the screen */
         RECT r, wa;

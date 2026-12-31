@@ -1,5 +1,6 @@
 
 #include "menu.h"
+#include "update.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,6 +42,7 @@ void menu_init(menu_state *m, int fps, int show_fps) {
     menu_hide(m, MENU_TOUCH_COLOR);
     menu_hide(m, MENU_EN_VOICES);              /* shown by the host when english_voices/ is there */
     menu_hide(m, MENU_TOUCH_ALPHA);
+    menu_hide(m, MENU_UPDATE);                 /* shown by the host in a build that can update itself */
     menu_hide(m, MENU_PLUGINS);                /* both shown by the host with plugins_menu=on in Plus1.ini */
     menu_hide(m, MENU_PLUGIN_SETTINGS);
 }
@@ -456,6 +458,16 @@ static int change(menu_state *m, int dir) {
         if (dir) return 0;
         m->net_changed = MENU_RA_SIGN;
         return MFX_NETWORK;
+    case MENU_UPD_GO:
+        if (dir || m->upd_state == UP_CHECKING || m->upd_state == UP_LOADING || m->upd_state == UP_OFF) return 0;
+        if (m->upd_state == UP_READY && m->confirm != MENU_UPD_GO) { m->confirm = MENU_UPD_GO; return 0; }   /* it closes the game: asks first */
+        m->confirm = 0;
+        m->net_changed = MENU_UPD_GO;
+        return MFX_NETWORK;
+    case MENU_UPD_AUTO:
+        m->upd_auto = !m->upd_auto;
+        m->net_changed = MENU_UPD_AUTO;
+        return MFX_NETWORK;
     case MENU_NET_SAVED: {                     /* left/right pick one, accept uses it */
         const int n = net_pick_n(m);
         if (m->net_saved_sel >= n) m->net_saved_sel = 0;
@@ -593,27 +605,28 @@ int menu_page_of(int item) {
     if (item >= MENU_NET_SERVER && item <= MENU_NETWORK_BACK) return MENU_PAGE_NETWORK;
     if (item >= MENU_RA_USER && item <= MENU_RA_BACK) return MENU_PAGE_RA;
     if (item >= MENU_RA_FIRST && item <= MENU_RA_LIST_BACK) return MENU_PAGE_RA_LIST;
+    if (item >= MENU_UPD_GO && item <= MENU_UPD_BACK) return MENU_PAGE_UPDATE;
     return item >= MENU_PAD_FIRST ? MENU_PAGE_PAD : item >= MENU_KEY_FIRST ? MENU_PAGE_KEYS : item >= MENU_PLUGIN_FIRST ? MENU_PAGE_PLUGINS
          : item >= MENU_FRAME_RATE ? MENU_PAGE_GRAPHICS : item >= MENU_TEST_TICKS ? MENU_PAGE_TESTS
          : item >= MENU_RS_ON ? MENU_PAGE_CONTROLS : MENU_PAGE_MAIN;
 }
 
 int menu_page_item(const menu_state *m, int page) {
-    return page == MENU_PAGE_RA ? MENU_RA : page == MENU_PAGE_RA_LIST ? MENU_RA_LIST : page == MENU_PAGE_HUD ? MENU_HUD : page == MENU_PAGE_AUDIO ? MENU_AUDIO : page == MENU_PAGE_NETWORK ? MENU_NETWORK : page == MENU_PAGE_TESTS ? MENU_TESTS : page == MENU_PAGE_GRAPHICS ? MENU_GRAPHICS
+    return page == MENU_PAGE_UPDATE ? MENU_UPDATE : page == MENU_PAGE_RA ? MENU_RA : page == MENU_PAGE_RA_LIST ? MENU_RA_LIST : page == MENU_PAGE_HUD ? MENU_HUD : page == MENU_PAGE_AUDIO ? MENU_AUDIO : page == MENU_PAGE_NETWORK ? MENU_NETWORK : page == MENU_PAGE_TESTS ? MENU_TESTS : page == MENU_PAGE_GRAPHICS ? MENU_GRAPHICS
          : page == MENU_PAGE_PLUGINS ? (m->plugin_mode ? MENU_PLUGIN_SETTINGS : MENU_PLUGINS)
          : page == MENU_PAGE_KEYS ? MENU_KEYS : page == MENU_PAGE_PAD ? MENU_PAD : MENU_CONTROLS;
 }
 static int parent_page(int page) { return page == MENU_PAGE_RA_LIST ? MENU_PAGE_RA : page == MENU_PAGE_KEYS || page == MENU_PAGE_PAD ? MENU_PAGE_CONTROLS : MENU_PAGE_MAIN; }
 
 int opens_page(int item) {
-    return item == MENU_RA ? MENU_PAGE_RA : item == MENU_RA_LIST ? MENU_PAGE_RA_LIST : item == MENU_HUD ? MENU_PAGE_HUD : item == MENU_AUDIO ? MENU_PAGE_AUDIO : item == MENU_NETWORK ? MENU_PAGE_NETWORK : item == MENU_CONTROLS ? MENU_PAGE_CONTROLS : item == MENU_TESTS ? MENU_PAGE_TESTS
+    return item == MENU_UPDATE ? MENU_PAGE_UPDATE : item == MENU_RA ? MENU_PAGE_RA : item == MENU_RA_LIST ? MENU_PAGE_RA_LIST : item == MENU_HUD ? MENU_PAGE_HUD : item == MENU_AUDIO ? MENU_PAGE_AUDIO : item == MENU_NETWORK ? MENU_PAGE_NETWORK : item == MENU_CONTROLS ? MENU_PAGE_CONTROLS : item == MENU_TESTS ? MENU_PAGE_TESTS
          : item == MENU_GRAPHICS ? MENU_PAGE_GRAPHICS
          : item == MENU_PLUGINS || item == MENU_PLUGIN_SETTINGS ? MENU_PAGE_PLUGINS
          : item == MENU_KEYS ? MENU_PAGE_KEYS : item == MENU_PAD ? MENU_PAGE_PAD : -1;
 }
 
 static int is_back(int item) {
-    return item == MENU_RA_BACK || item == MENU_RA_LIST_BACK || item == MENU_HUD_BACK || item == MENU_AUDIO_BACK || item == MENU_NETWORK_BACK || item == MENU_CONTROLS_BACK || item == MENU_TESTS_BACK || item == MENU_GRAPHICS_BACK
+    return item == MENU_UPD_BACK || item == MENU_RA_BACK || item == MENU_RA_LIST_BACK || item == MENU_HUD_BACK || item == MENU_AUDIO_BACK || item == MENU_NETWORK_BACK || item == MENU_CONTROLS_BACK || item == MENU_TESTS_BACK || item == MENU_GRAPHICS_BACK
         || item == MENU_PLUGINS_BACK || item == MENU_KEYS_BACK || item == MENU_PAD_BACK;
 }
 
@@ -939,7 +952,7 @@ int menu_kind(const menu_state *m, int item) {
     switch (item) {
     case MENU_HIDE_HUD: case MENU_MULTIPLIERS: case MENU_TIMER: case MENU_ATTENUATION: case MENU_PSN_MISSIONS: case MENU_RS_ON:
     case MENU_MOUSE_CAM: case MENU_PC_TYPING: case MENU_LOCKON: case MENU_TEST_TICKS: case MENU_TEST_LOGIC: case MENU_FPS_COUNTER:
-    case MENU_CROP: case MENU_FXAA: case MENU_TEX_SCALE: case MENU_AUTO_HDR: case MENU_INTERP: case MENU_LOAD_MODELS:
+    case MENU_CROP: case MENU_FXAA: case MENU_TEX_SCALE: case MENU_AUTO_HDR: case MENU_INTERP: case MENU_LOAD_MODELS: case MENU_UPD_AUTO:
         return MK_SWITCH;
     case MENU_EN_VOICES: return m->en_voices_have ? MK_SWITCH : MK_NONE;
     case MENU_FONT: return m->font_n > 1 ? MK_CHOICE : MK_NONE;
@@ -1043,6 +1056,7 @@ static int touch(menu_state *m, float x, float y) {
     }
     if (item < 0) return 0;
     m->sel = item;
+    if (item == asked) m->confirm = asked;
     return press_item(m, x);
 }
 

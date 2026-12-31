@@ -36,13 +36,14 @@ There are three checkboxes, all ticked to begin with:
 - **Two desktop shortcuts:** one for the game, one for the server window.
 - **Keep the build tools:** makes later updates faster, but takes about 750 MB. Untick it to save the space; updates still work.
 
-Nothing is downloaded, and nothing outside the install folder changes except the shortcuts.
+The setup downloads nothing, and nothing outside the install folder changes except the shortcuts.
 
 The setup is not signed, so Windows may show "Windows protected your PC" the first time: click **More info**, then **Run anyway**.
 
 To play, start `InfinityPlus1.exe` or the shortcut.
 
-- **Updating or repairing:** run the setup again on the same folder. Your settings, saves, voices and keys are kept.
+- **Updating:** when a newer version of this fork is out, the game says so at the start. Choose **F1 > UPDATES** to see what is new, download it and install it. The game closes, updates itself and starts again; your settings, saves, voices and keys are kept. Nothing is downloaded until you say so, and you can switch the check off there.
+- **Repairing, or updating by hand:** run the setup again on the same folder. The same things are kept.
 - **Moving:** move the whole folder, even to a USB stick. Everything the game uses is in it.
 - **Removing:** delete the folder. Your saves are in it, so copy `GameData\ms\PSP\SAVEDATA` first if you want to keep them.
 

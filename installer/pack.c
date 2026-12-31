@@ -10,6 +10,7 @@
  * --file SRC DEST  one file, if it exists (optional extras such as the console server).
  * --eboot FILE     the decrypted EBOOT the game was recompiled from: the setup program checks
  *                  the user's disc against its code region's hash.
+ * --code-hash-file FILE  that hash instead, 16 hex digits at the file's start (installer/code_hash.txt): no EBOOT needed.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -97,22 +98,23 @@ static uint8_t *read_all(const char *path, uint64_t *len) {
 }
 
 int main(int argc, char **argv) {
-    const char *stub = NULL, *out = NULL, *eboot = NULL;
+    const char *stub = NULL, *out = NULL, *eboot = NULL, *hash_file = NULL;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--stub") && i + 1 < argc) stub = argv[++i];
         else if (!strcmp(argv[i], "--out") && i + 1 < argc) out = argv[++i];
         else if (!strcmp(argv[i], "--eboot") && i + 1 < argc) eboot = argv[++i];
+        else if (!strcmp(argv[i], "--code-hash-file") && i + 1 < argc) hash_file = argv[++i];
         else if (!strcmp(argv[i], "--dir") && i + 2 < argc) { add_dir(argv[i + 1], argv[i + 2]); i += 2; }
         else if (!strcmp(argv[i], "--file") && i + 2 < argc) {
             if (GetFileAttributesA(argv[i + 1]) != INVALID_FILE_ATTRIBUTES) add_item(argv[i + 1], argv[i + 2]);
             else printf("psp2i_pack: %s is not there; left out\n", argv[i + 1]);
             i += 2;
         } else {
-            fprintf(stderr, "usage: psp2i_pack --stub SETUP.EXE --out OUT.EXE --eboot EBOOT.BIN --dir SRC DEST ... [--file SRC DEST ...]\n");
+            fprintf(stderr, "usage: psp2i_pack --stub SETUP.EXE --out OUT.EXE {--eboot EBOOT.BIN | --code-hash-file FILE} --dir SRC DEST ... [--file SRC DEST ...]\n");
             return 2;
         }
     }
-    if (!stub || !out || !eboot || !g_n) { fprintf(stderr, "psp2i_pack: --stub, --out, --eboot and at least one --dir are needed\n"); return 2; }
+    if (!stub || !out || !eboot == !hash_file || !g_n) { fprintf(stderr, "psp2i_pack: --stub, --out, one of --eboot and --code-hash-file, and at least one --dir are needed\n"); return 2; }
 
     payload_header hdr;
     memset(&hdr, 0, sizeof hdr);
@@ -121,7 +123,15 @@ int main(int argc, char **argv) {
     hdr.count = (uint32_t)g_n;
     hdr.code_lo = CODE_LO;
     hdr.code_hi = CODE_HI;
-    {
+    if (hash_file) {
+        uint64_t n;
+        char hex[17] = "", *end = hex;
+        uint8_t *b = read_all(hash_file, &n);
+        if (b && n >= 16) { memcpy(hex, b, 16); hdr.code_hash = _strtoui64(hex, &end, 16); }
+        if (end != hex + 16 || !hdr.code_hash) { fprintf(stderr, "psp2i_pack: %s does not start with 16 hex digits\n", hash_file); return 1; }
+        free(b);
+        printf("EBOOT code hash: %016llX (from %s)\n", (unsigned long long)hdr.code_hash, hash_file);
+    } else {
         uint64_t n;
         uint8_t *b = read_all(eboot, &n);
         if (!b || disc_code_hash(b, (size_t)n, CODE_LO, CODE_HI, &hdr.code_hash) != 0) {

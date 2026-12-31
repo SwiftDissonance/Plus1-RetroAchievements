@@ -1,0 +1,4 @@
+E94D5451B49E4AB4
+The fingerprint (FNV-1a, 64 bits) of the game's code region 0x08804040..0x08DFC170 in the English-patched
+EBOOT, as psp2i_pack prints it: the setup checks the player's disc against it. A number only, nothing of the
+game. build_setup_exe.bat nogame uses it, so a setup can be built without an EBOOT (.github/workflows/setup.yml).

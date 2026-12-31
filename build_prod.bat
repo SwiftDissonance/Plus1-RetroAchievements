@@ -29,7 +29,9 @@ if /i "%MODE%"=="regen" (
 )
 
 echo == Building the community build ==
-"%CMAKE%" -S port -B port\build-prod -DPSP2I_PROD=ON
+rem (always named: a build folder remembers the last one, and nogame's has no game)
+if not defined PSP2I_CMAKE_ARGS set "PSP2I_CMAKE_ARGS=-DPSP2I_GEN_DIR=%ROOT:\=/%port/gen"
+"%CMAKE%" -S port -B port\build-prod -DPSP2I_PROD=ON %PSP2I_CMAKE_ARGS%
 if errorlevel 1 goto failed
 "%CMAKE%" --build port\build-prod --config Release --parallel --target psp2i
 if errorlevel 1 goto failed

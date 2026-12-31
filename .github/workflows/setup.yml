@@ -64,7 +64,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $answer = "$env:RUNNER_TEMP\latest.json"
-          cmd /c "gh api repos/${{ github.repository }}/releases/latest > ""$answer"""
+          [IO.File]::WriteAllText($answer, (gh api repos/${{ github.repository }}/releases/latest | Out-String))
           $exe = (Get-ChildItem port/build-prod -Recurse -Filter test_update.exe)[0].FullName
           & $exe --live $answer
           exit $LASTEXITCODE

@@ -3,6 +3,7 @@ An unofficial fork of [∞+1](https://gitlab.com/rolandhazoto/Plus1) with RetroA
 ## New in this version
 - A Linux version, also for the Steam Deck, with its own setup. It is new and little tested: please report what does not work
 - On Linux the game can update itself from F1 > Updates, just as on Windows
+- With the OpenGL renderer, the game can now be drawn at 1440p and 4K: F1 > Graphics > Render scale
 - On Linux the mouse works in the game: its buttons and the mouse camera
 
 ## Installing

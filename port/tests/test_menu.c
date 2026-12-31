@@ -192,10 +192,16 @@ static void test_values(void) {
     menu_update(&m, 0, 0);
     CHECK(menu_update(&m, MI_RIGHT, 0) == MFX_RENDER_SCALE && m.render_scale == RS_1080P);
     menu_update(&m, 0, 0);
+    CHECK(menu_update(&m, MI_RIGHT, 0) == MFX_RENDER_SCALE && m.render_scale == RS_1440P);
+    menu_update(&m, 0, 0);
+    CHECK(menu_update(&m, MI_RIGHT, 0) == MFX_RENDER_SCALE && m.render_scale == RS_4K);
+    menu_update(&m, 0, 0);
     CHECK(menu_update(&m, MI_CONFIRM, 0) == MFX_RENDER_SCALE && m.render_scale == RS_NATIVE);
     menu_update(&m, 0, 0);
-    CHECK(menu_update(&m, MI_LEFT, 0) == MFX_RENDER_SCALE && m.render_scale == RS_1080P);
+    CHECK(menu_update(&m, MI_LEFT, 0) == MFX_RENDER_SCALE && m.render_scale == RS_4K);
     menu_update(&m, 0, 0);
+    for (int i = 0; i < RS_CHOICES; i++) CHECK(menu_render_scale_parse(menu_render_scale_key(i)) == i);
+    CHECK(menu_render_scale_rows(RS_4K) == 2160 && menu_render_scale_rows(99) == 272 && menu_render_scale_parse("x\n") == RS_NATIVE && menu_render_scale_parse("1080p\n") == RS_1080P);
     CHECK(menu_render_scale_rows(RS_NATIVE) == 272 && menu_render_scale_rows(RS_720P) == 720 &&
           menu_render_scale_rows(RS_1080P) == 1080 && !strcmp(menu_render_scale_name(RS_720P), "720P"));
     m.render_scale = RS_NATIVE;

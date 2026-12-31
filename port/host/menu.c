@@ -107,8 +107,17 @@ static const struct { const char *name; int w, h; } RES[RES_MODES] = {
     { "2560X1440", 2560, 1440 }, { "3840X2160", 3840, 2160 }, { "FULLSCREEN", 0, 0 },
 };
 
-int menu_render_scale_rows(int rs) { return rs == RS_1080P ? 1080 : rs == RS_720P ? 720 : 272; }
-const char *menu_render_scale_name(int rs) { return rs == RS_1080P ? "1080P" : rs == RS_720P ? "720P" : "NATIVE"; }
+static const struct { int rows; const char *name, *key; } RENDER_SCALE[RS_CHOICES] = {
+    { 272, "NATIVE", "native" }, { 720, "720P", "720p" }, { 1080, "1080P", "1080p" }, { 1440, "1440P", "1440p" }, { 2160, "4K", "4k" },
+};
+static int scale_at(int rs) { return rs < 0 || rs >= RS_CHOICES ? RS_NATIVE : rs; }
+int menu_render_scale_rows(int rs) { return RENDER_SCALE[scale_at(rs)].rows; }
+const char *menu_render_scale_name(int rs) { return RENDER_SCALE[scale_at(rs)].name; }
+const char *menu_render_scale_key(int rs) { return RENDER_SCALE[scale_at(rs)].key; }
+int menu_render_scale_parse(const char *s) {
+    for (int i = 1; i < RS_CHOICES; i++) if (!strncmp(s, RENDER_SCALE[i].key, strlen(RENDER_SCALE[i].key) - 1)) return i;
+    return RS_NATIVE;
+}
 
 const char *menu_res_name(int mode) { return mode >= 0 && mode < RES_MODES ? RES[mode].name : "?"; }
 

@@ -2265,7 +2265,7 @@ static int display_load(void) {
         if (!strncmp(line, "resolution=", 11)) res = menu_res_parse(line + 11);
         else if (!strncmp(line, "renderer=", 9)) { const int r = menu_ren_parse(line + 9); if (r >= 0) g_ren_saved = r; }
         else if (!strncmp(line, "render_scale=", 13))
-            g_rscale_saved = !strncmp(line + 13, "1080", 4) ? RS_1080P : !strncmp(line + 13, "720", 3) ? RS_720P : RS_NATIVE;
+            g_rscale_saved = menu_render_scale_parse(line + 13);
         else if (!strncmp(line, "speech_bubbles=", 15)) g_bubbles = menu_bubbles_parse(line + 15);
         else if (!strncmp(line, "hud_size=", 9)) g_hud = menu_hud_parse(line + 9);
         else if (menu_ini_switch(line, "multiplier_text=", &g_multipliers)) { }
@@ -2380,8 +2380,8 @@ static void display_write(FILE *f, int res) {
     fprintf(f, "resolution=%s\n", menu_res_name(res));
     fprintf(f, "; renderer: d3d11 or opengl (used from the next start)\n");
     fprintf(f, "renderer=%s\n", menu_ren_key(g_ren_saved));
-    fprintf(f, "; render scale (OpenGL): native, 720p or 1080p -- the game drawn at that height, not the window (used from the next start)\n");
-    fprintf(f, "render_scale=%s\n", g_rscale_saved == RS_1080P ? "1080p" : g_rscale_saved == RS_720P ? "720p" : "native");
+    fprintf(f, "; render scale (OpenGL): native, 720p, 1080p, 1440p or 4k -- the game drawn at that height, not the window (used from the next start)\n");
+    fprintf(f, "render_scale=%s\n", menu_render_scale_key(g_rscale_saved));
     fprintf(f, "; Direct3D 11 scale, 1..8: the game drawn at that many times the PSP's 480x272, 4 = 1920x1088 (used from the next start)\n");
     fprintf(f, "d3d11_scale=%d\n", g_d3d_scale_saved);
     fprintf(f, "; FXAA (Direct3D 11 and software): smoother edges on the game's picture, never on the menus: on/off\n");

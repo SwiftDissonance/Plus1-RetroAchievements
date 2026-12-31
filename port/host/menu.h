@@ -68,10 +68,12 @@ int  menu_res_parse(const char *s);
 
 enum { REN_D3D11, REN_GL, REN_SOFTWARE, REN_MENU_CHOICES = 2 };
 
-enum { RS_NATIVE, RS_720P, RS_1080P, RS_CHOICES };
+enum { RS_NATIVE, RS_720P, RS_1080P, RS_1440P, RS_4K, RS_CHOICES };
 #define D3D_SCALE_MAX 8        /* D3D11 SCALE: the Direct3D 11 renderer at 1x to 8x the PSP's 480x272 */
 int         menu_render_scale_rows(int rs);
 const char *menu_render_scale_name(int rs);
+const char *menu_render_scale_key(int rs);             /* Plus1.ini's render_scale= */
+int         menu_render_scale_parse(const char *s);    /* RS_NATIVE for what is none of them */
 const char *menu_ren_key(int r);
 
 /* SPEECH BUBBLES (speech_bubbles=, bubble_size.h), in percent: 100, 90 .. 30, 25, 20. */

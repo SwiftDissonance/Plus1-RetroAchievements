@@ -1,20 +1,24 @@
 # Builds InfinityPlus1_Setup.exe without any game file (build_setup_exe.bat nogame).
-# Every push to main: the setup as an artifact of the run. A tag such as Plus2-RA2: also a draft release,
-# to try and then publish by hand.
+# Every push to main: the setup as an artifact of the run. Started by hand (Actions > Setup > Run workflow): also a
+# draft release named after VERSION, to try and then publish by hand; publishing makes its tag.
 name: Setup
 
 on:
   push:
     branches: [main]
-    tags: ["Plus*-RA*"]
   workflow_dispatch:
+    inputs:
+      release:
+        description: Make a draft release of this version
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: setup-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+  group: setup-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -23,13 +27,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The updater compares the tag with the VERSION built into the game: they have to be the same
-      - name: The tag is this VERSION
-        if: github.ref_type == 'tag'
-        shell: pwsh
+      # The updater goes by the number after -RA in VERSION, which is also the release's tag: a new one each time
+      - name: VERSION is a new one
+        if: inputs.release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $v = (Get-Content VERSION -Raw).Trim()
-          if ($v -ne '${{ github.ref_name }}') { Write-Error "The tag is ${{ github.ref_name }}, but VERSION says $v"; exit 1 }
+          v=$(tr -d '[:space:]' < VERSION)
+          [[ "$v" =~ ^[A-Za-z0-9.]+-RA([1-9][0-9]*)$ ]] || { echo "::error::VERSION is '$v', not like Plus2-RA2"; exit 1; }
+          new=${BASH_REMATCH[1]}
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft | not) | .tag_name | capture("-RA(?<n>[0-9]+)$").n | tonumber] | max // 0')
+          [ "$new" -gt "$last" ] || { echo "::error::VERSION is $v, but RA$last is out already: raise the number"; exit 1; }
 
       # SDL3, FFmpeg's decoder files, webview, Zig and Ninja: each checked by SHA-256 when it is used
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -87,7 +96,7 @@ jobs:
           compression-level: 0
 
   release:
-    if: github.ref_type == 'tag'
+    if: inputs.release
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -95,7 +104,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -105,5 +113,6 @@ jobs:
       - name: Draft release
         run: |
           (cd out && sha256sum -c InfinityPlus1_Setup.exe.sha256)
-          gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file .github/release_notes.md --generate-notes \
+          v=$(tr -d '[:space:]' < VERSION)
+          gh release create "$v" --draft --target "$GITHUB_SHA" --title "$v" --notes-file .github/release_notes.md --generate-notes \
             out/InfinityPlus1_Setup.exe out/InfinityPlus1_Setup.exe.sha256

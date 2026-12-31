@@ -43,7 +43,7 @@ The release's name, shown in the logs and the setups, is the one line of `VERSIO
 
 **The setups carry no game code.** They hold our own code, already compiled, and the Zig compiler. On the player's PC they read the EBOOT from the player's disc and build the game from it.
 
-**Without an EBOOT:** `build_setup_exe.bat nogame` makes the same setup. The number it checks the player's disc with comes from `installer\code_hash.txt`. GitHub builds it this way for every push to `main` (`.github/workflows/setup.yml`), and a tag such as `Plus2-RA2` also makes a draft release with it.
+**Without an EBOOT:** `build_setup_exe.bat nogame` makes the same setup. The number it checks the player's disc with comes from `installer\code_hash.txt`. GitHub builds it this way for every push to `main` (`.github/workflows/setup.yml`), and **Actions > Setup > Run workflow** on GitHub also makes a draft release with it, named after `VERSION`.
 
 **The server** can be built on its own, and needs nothing from the game:
 

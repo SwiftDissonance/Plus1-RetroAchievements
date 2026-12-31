@@ -28,7 +28,8 @@ typedef struct {
 /* dir: the install folder. version: this build's (VERSION). fetch NULL: this system's own (Windows only so far).
  * A build whose version names no release of this fork ("-RA<number>") stays UP_OFF. */
 void update_init(const char *dir, const char *version, update_fetch fetch, void (*log)(const char *fmt, ...));
-/* To try an update without a newer release: the newest one counts as newer than this build, whatever it is. */
+/* To try an update without a newer release: this very version, once it is published, counts as a newer one. An older
+ * one never does: its setup may not know /update. */
 void update_as_old(void);
 void update_check(int wait_ms);   /* wait_ms: first, so that it does not slow the start */
 void update_download(void);

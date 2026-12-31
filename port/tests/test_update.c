@@ -143,10 +143,14 @@ int main(int argc, char **argv) {
     update_check(0);
     CHECK(settle() == UP_LATEST && !g_found);
 
-    start("Plus2-RA4");                                      /* update_test=on */
+    start("Plus2-RA3");                                      /* update_test=on: this version again, never an older one */
     update_as_old();
     update_check(0);
     CHECK(settle() == UP_FOUND && g_found == 1);
+    start("Plus2-RA4");
+    update_as_old();
+    update_check(0);
+    CHECK(settle() == UP_LATEST && !g_found);
 
     start("Plus2-RA2");
     update_check(0); update_check(0);                        /* twice at once is once */

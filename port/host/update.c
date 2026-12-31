@@ -176,7 +176,7 @@ static void check(void) {
     U.rel = r;
     snprintf(U.info.next, sizeof U.info.next, "%s", r.tag);
     snprintf(U.info.notes, sizeof U.info.notes, "%s", r.notes);
-    const int newer = U.as_old || update_number(r.tag) > update_number(U.info.now);
+    const int next = update_number(r.tag), now = update_number(U.info.now), newer = next > now || (U.as_old && next == now);
     U.info.state = newer ? UP_FOUND : UP_LATEST;
     U.found = newer;
     UNLOCK();

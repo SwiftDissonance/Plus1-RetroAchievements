@@ -1,6 +1,6 @@
 /* InfinityPlus1-Setup on Linux and the Steam Deck: installs the
- * game from the player's own disc, as the Windows setup (setup.c) does, in an SDL3 window drawn in
- * the game menu's style (menu_font.c). Keyboard, mouse and controller.
+ * game from the player's own disc, as the Windows setup (setup.c) does, in an SDL3 window drawn as
+ * the game's settings menu is (ui.c). Keyboard, mouse and controller.
  *
  * The self-extracting InfinityPlus1-Setup-linux.sh unpacks this program, libSDL3.so.0 and
  * payload/ into a temporary folder and starts it. payload/ holds:
@@ -18,6 +18,10 @@
  *   InfinityPlus1-Setup --install --game <psp2i.iso> [--patch <english.xdelta>] [--us <us.iso>] --dir <folder>
  *                       [--noshortcut] [--nobuildtools] [--steam]
  * prints what it does and exits 0 (done), 1 (failed) or 2 (bad arguments or discs).
+ * An update, as the game starts it (port/host/main.c setup_start; the .sh hands it on):
+ *   InfinityPlus1-Setup --update --dir <folder>     the same window: it starts by itself, and at the end the game
+ * To start the game when the window closes, its path goes into the file PLUS1_RELAUNCH names: the .sh does it, once the
+ * temporary folder is gone.
  *   InfinityPlus1-Setup --code-hash <EBOOT.BIN>   the code hash for manifest.txt (the build script)
  *
  * MIT License (see LICENSE at the repository root). */
@@ -45,11 +49,14 @@
 #include <wchar.h>
 
 #include "discs.h"
-#include "menu.h"            /* menu_image, menu_text: the game menu's font */
+#include "icons.h"
+#include "pad_bind.h"
 #include "plus1_version.h"   /* from VERSION (port/cmake/Version.cmake) */
 #include "steam_shortcuts.h"
+#include "ui.h"
 #include "vcdiff.h"
 #include "voices.h"
+#include "winkeys.h"
 
 extern char **environ;
 
@@ -71,7 +78,7 @@ static char g_zig_name[200];       /* zig-x86_64-linux-<version>.tar.xz */
 /* ---- the job and its log ---- */
 typedef struct {
     char game[PATHN], patch[PATHN], us[PATHN], dir[PATHN];
-    int needs_patch, shortcut, keep_tools, steam;
+    int needs_patch, shortcut, keep_tools, steam, update;   /* update: the menu entry and shortcuts stay as they are */
 } job;
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -618,7 +625,7 @@ static int install(job *j) {
         slog(1, "The English voices could not be made: the game keeps its Japanese voices.");
     }
     progress(0.95);
-    if (!r && !g_cancel) { copy_fonts(j); shortcuts(j); }
+    if (!r && !g_cancel) { copy_fonts(j); if (!j->update) shortcuts(j); }
     if (g_cancel) { slog(1, "Stopped."); r = 1; }
     else if (r) slog(1, "The installation failed: the messages before this one say why.");
     else { progress(1.0); slog(0, "Done%s. Play with InfinityPlus1 in %s, or from the menu (Games).", warn ? ", with the problem above" : "", j->dir); }
@@ -662,15 +669,16 @@ static void fill_from(const char *dir, char box[B_N][PATHN]) {
 }
 
 /* ---- the window ---- */
-#define CW 640
-#define CH 360
+#define CW 480             /* its picture's units, as ui.h's; drawn as large as the window is */
+#define CH 300
 enum { R_GAME, R_PATCH, R_US, R_DIR, R_DESKTOP, R_TOOLS, R_STEAM, R_INSTALL, R_QUIT, R_N };
 static char g_box[B_N][PATHN];
 static char g_msg[B_N][400];
 static int g_kind[B_N], g_needs_patch, g_patch_ok;
 static int g_opt_desktop = 1, g_opt_tools = 1, g_opt_steam = 0;
 static int g_sel = R_GAME;
-static uint32_t g_px[CW * CH];
+static int g_update;                         /* --update: starts and ends by itself; 0 again when it fails */
+static int g_input = IC_KEYS;                /* the prompts: what was used last (icons.h) */
 static SDL_Window *g_win;
 static char g_pick_note[300];
 static _Atomic int g_pick_box = -1;          /* the box a dialog is open for */
@@ -693,95 +701,100 @@ static int ready(void) {
     return g_kind[B_GAME] == K_OK && g_patch_ok && g_kind[B_US] != K_ERROR && g_kind[B_DIR] == K_OK && !g_running;
 }
 
-static void fill(int x, int y, int w, int h, uint32_t c) {
-    for (int j = y; j < y + h; j++) if (j >= 0 && j < CH) for (int i = x; i < x + w; i++) if (i >= 0 && i < CW) g_px[j * CW + i] = 0xFF000000u | c;
-}
-static void frame(int x, int y, int w, int h, uint32_t c) { fill(x, y, w, 1, c); fill(x, y + h - 1, w, 1, c); fill(x, y, 1, h, c); fill(x + w - 1, y, 1, h, c); }
-static void text(int x, int y, const char *s, uint32_t c) {
-    char b[160];
-    size_t o = 0;
-    for (; *s && o + 1 < sizeof b; s++) b[o++] = (unsigned char)*s < 0x80 ? *s : '?';   /* the font is ASCII */
-    b[o] = 0;
-    menu_image img = { g_px, CW, CH, 0 };
-    menu_text(&img, x, y, b, c);
-}
-static void text_cut(int x, int y, const char *s, int max_chars, uint32_t c) {   /* a long message: its start shows */
-    if ((int)strlen(s) <= max_chars) { text(x, y, s, c); return; }
-    char b[200];
-    snprintf(b, sizeof b, "%.*s...", max_chars - 3, s);
-    text(x, y, b, c);
-}
-static void text_fit(int x, int y, const char *s, int max_chars, uint32_t c) {   /* the end of a long path shows */
-    const int l = (int)strlen(s);
-    if (l <= max_chars) { text(x, y, s, c); return; }
-    char b[200];
-    snprintf(b, sizeof b, "...%s", s + l - (max_chars - 3));
-    text(x, y, b, c);
-}
-#define WHITE  0xFFFFFFu
-#define GREY   0xA0A0A0u
-#define DIM    0x707070u
-#define YELLOW 0xFFD040u
-#define GREEN  0x70E070u
-#define RED    0xFF7060u
-#define ROW_Y(r) (row_y[r])
-static int row_y[R_N];
+static int done_here(void) { return g_result == 0 && !g_running; }     /* installed: the button starts the game */
 
-static void draw(void) {
-    fill(0, 0, CW, CH, 0x0C0C14u);
-    fill(8, 6, CW - 16, CH - 12, 0x18182Au);
-    frame(8, 6, CW - 16, CH - 12, GREY);
-    text(18, 14, "INFINITYPLUS1 SETUP", WHITE);
-    char sub[160];
-    const int n = snprintf(sub, sizeof sub, PLUS1_VERSION ", GAME BUILD %s.", g_built);
-    static const char OWN[] = " INSTALLS IN ITS OWN FOLDER.";
-    if (n > 0 && n + (int)strlen(OWN) <= 79) snprintf(sub + n, sizeof sub - (size_t)n, "%s", OWN);   /* 79 fit in the frame */
-    text(18 + 22 * 6, 14, sub, DIM);
-    static const char *const LABEL[B_N] = { "1 GAME DISC (PSP2 INFINITY)", "2 ENGLISH PATCH (.XDELTA)", "3 US PSP2 DISC (OPTIONAL)", "4 INSTALL FOLDER" };
-    int y = 32;
-    for (int b = 0; b < B_N; b++) {
-        row_y[b] = y;
-        const int sel = g_sel == b;
-        if (sel) fill(12, y - 2, CW - 24, 28, 0x262640u);
-        text(18, y, LABEL[b], sel ? YELLOW : WHITE);
-        text_fit(18 + 30 * 6, y, g_box[b][0] ? g_box[b] : (sel ? "(ENTER: CHOOSE, OR TYPE THE PATH)" : "-"), 66, g_box[b][0] ? WHITE : DIM);
-        if (sel && g_box[b][0] && (SDL_GetTicks() / 500) % 2) fill(18 + 30 * 6 + 6 * ((int)strlen(g_box[b]) > 66 ? 66 : (int)strlen(g_box[b])), y + 8, 5, 1, YELLOW);
-        text_cut(26, y + 12, g_msg[b], 100, g_kind[b] == K_OK ? GREEN : g_kind[b] == K_ERROR ? RED : GREY);
-        y += 30;
-    }
-    static const char *const OPT[3] = { "PUT AN INFINITYPLUS1 SHORTCUT ON THE DESKTOP (THE MENU ENTRY IS ALWAYS MADE)",
-                                        "KEEP THE BUILD TOOLS (ZIG AND ITS CACHE, ABOUT 750 MB; FASTER REBUILDS ON UPDATES)",
-                                        "ADD TO STEAM (A NON-STEAM GAME; ONLY WHILE STEAM IS CLOSED)" };
-    const int *val[3] = { &g_opt_desktop, &g_opt_tools, &g_opt_steam };
-    y += 2;
-    for (int i = 0; i < 3; i++) {
-        row_y[R_DESKTOP + i] = y;
-        const int sel = g_sel == R_DESKTOP + i;
-        if (sel) fill(12, y - 2, CW - 24, 12, 0x262640u);
-        char l[160];
-        snprintf(l, sizeof l, "[%c] %s", *val[i] ? 'X' : ' ', OPT[i]);
-        text(18, y, l, sel ? YELLOW : WHITE);
-        y += 13;
-    }
-    y += 4;
-    row_y[R_INSTALL] = row_y[R_QUIT] = y;
-    const int can = ready();
-    if (g_sel == R_INSTALL) fill(16, y - 3, 13 * 6 + 8, 13, 0x262640u);
-    if (g_sel == R_QUIT) fill(16 + 15 * 6, y - 3, 6 * 6 + 8, 13, 0x262640u);
-    text(20, y, g_running ? "INSTALLING..." : "< INSTALL >", g_sel == R_INSTALL ? YELLOW : can ? WHITE : DIM);
-    text(20 + 15 * 6, y, g_running ? "STOP" : "QUIT", g_sel == R_QUIT ? YELLOW : WHITE);
-    /* the progress and the log */
-    const int pm = g_progress_milli;
-    fill(20 + 23 * 6, y + 1, 300, 6, 0x303048u);
-    fill(20 + 23 * 6, y + 1, 300 * pm / 1000, 6, g_result == 1 ? RED : GREEN);
-    y += 16;
-    fill(12, y - 2, CW - 24, CH - 12 - y - 14, 0x101020u);
+static struct { float x, y, w, h; } g_at[R_N];                       /* where the rows are, for the mouse */
+static void place(int r, float x, float y, float w, float h) { g_at[r].x = x; g_at[r].y = y; g_at[r].w = w; g_at[r].h = h; }
+
+/* A long path: its end shows. */
+static void text_end(const ui *u, float size, float x, float y, float max, const char *s, uint32_t c) {
+    char b[PATHN + 4];
+    if (ui_width(UI_REGULAR, size, s) <= max) { ui_text(u, UI_REGULAR, size, x, y, s, c); return; }
+    do { s++; while ((*s & 0xC0) == 0x80) s++; snprintf(b, sizeof b, "...%s", s); } while (*s && ui_width(UI_REGULAR, size, b) > max);
+    ui_text(u, UI_REGULAR, size, x, y, b, c);
+}
+
+static void draw_bar(const ui *u, float x, float y, float w, float h) {
+    const float f = (float)g_progress_milli / 1000.0f;
+    ui_round(u, x, y, w, h, h / 2, 0xFF04101Fu, 0xFF0A1D38u, UI_EDGE_LO, 0.5f);
+    if (f > 0.0f) ui_round(u, x + 1, y + 1, (w - 2) * f < h - 2 ? h - 2 : (w - 2) * f, h - 2, h / 2 - 1, g_result == 1 ? 0xFFFF8A80u : 0xFF7FE0FFu, g_result == 1 ? 0xFFC04038u : 0xFF2F8FD0u, 0, 0);
+}
+static void draw_log(const ui *u, float y, float h) {
+    const float line = 8.4f;
+    ui_box(u, 12, y, CW - 24, h, 0, 0, 0, 6, 0xC004101Fu, 0xC004101Fu, UI_EDGE_LO, 0.5f);
+    const int lines = (int)((h - 5.0f) / line);
     pthread_mutex_lock(&g_lock);
-    const int lines = (CH - 12 - y - 16) / 10;
-    for (int i = 0, k = g_nlog - lines < 0 ? 0 : g_nlog - lines; k < g_nlog; k++, i++) text(18, y + i * 10, g_log[k], g_log_err[k] ? RED : GREY);
+    for (int i = 0, k = g_nlog > lines ? g_nlog - lines : 0; k < g_nlog; k++, i++)
+        ui_text_cut(u, UI_REGULAR, 6.9f, 18, y + 4.0f + (float)i * line, CW - 36, g_log[k], g_log_err[k] ? UI_RED : UI_DIM);
     pthread_mutex_unlock(&g_lock);
-    if (g_pick_note[0]) text_cut(18, CH - 22, g_pick_note, 100, RED);
-    else text(18, CH - 22, "UP/DOWN: MOVE   ENTER/A: CHOOSE   TYPE OR PASTE A PATH   START: INSTALL   ESC: QUIT", DIM);
+}
+static float prompt(const ui *u, float x, int pad, int key, const char *what) {
+    const float y = CH - 14.0f;
+    x += ui_button(u, x, y, g_input, g_input == IC_KEYS ? key : pad) + 2.5f;
+    return x + ui_text(u, UI_REGULAR, 7.6f, x, y + 0.8f, what, UI_TEXT) + 9.0f;
+}
+static void draw_button(const ui *u, int r, float x, float y, float w, const char *name, int can) {
+    const int sel = g_sel == r;
+    if (sel) ui_pick(u, x, y, w, 15.0f);
+    else ui_box(u, x, y, w, 15.0f, 0, 3.5f, 0, 3.5f, 0xC0102846u, 0xC00A1B33u, UI_EDGE_LO, 0.5f);
+    ui_text_mid(u, sel ? UI_BOLD : UI_REGULAR, 8.8f, x + w / 2, y + 4.4f, name, !can ? UI_DIM : sel ? UI_WHITE : UI_TEXT);
+    place(r, x, y, w, 15.0f);
+}
+
+static void draw(menu_image *im) {
+    const ui o = ui_on(im), *u = &o;
+    ui_box(u, 0, 0, CW, CH, 0, 0, 0, 0, 0xFF123A5Cu, 0xFF050F22u, 0, 0);
+    memset(g_at, 0, sizeof g_at);
+    ui_panel(u, 6, 5, CW - 12, CH - 23);
+    ui_title(u, 6.8f, 5.8f, CW - 13.6f, 16.0f);
+    ui_text(u, UI_BOLD, 10.0f, 16, 10.0f, g_update ? "InfinityPlus1 Update" : "InfinityPlus1 Setup", UI_WHITE);
+    ui_text_right(u, UI_REGULAR, 7.6f, CW - 20, 11.2f, PLUS1_VERSION, UI_TEXT);
+    if (g_update) {
+        ui_text_mid(u, UI_BOLD, 11.0f, CW / 2, 42, "Installing the new version", UI_WHITE);
+        ui_text_mid(u, UI_REGULAR, 8.2f, CW / 2, 58, "This takes a few minutes. The game starts again by itself.", UI_TEXT);
+        ui_text_mid(u, UI_REGULAR, 8.2f, CW / 2, 69, "Your saves and settings stay.", UI_DIM);
+        draw_bar(u, 90, 88, CW - 180, 9);
+        draw_log(u, 112, CH - 23 - 112 - 2);
+        prompt(u, 14, PADI_CIRCLE, VK_ESCAPE, "Stop");
+        return;
+    }
+    static const char *const LABEL[B_N] = { "1  Game disc", "2  English patch", "3  US PSP2 disc", "4  Install folder" };
+    float y = 27;
+    for (int b = 0; b < B_N; b++) {
+        const int sel = g_sel == b;
+        if (sel) ui_pick(u, 12, y - 2, CW - 24, 15.5f);
+        ui_text(u, sel ? UI_BOLD : UI_REGULAR, 8.8f, 18, y + 2.4f, LABEL[b], UI_WHITE);
+        ui_box(u, 104, y - 0.4f, CW - 104 - 18, 12.2f, 0, 2.5f, 0, 2.5f, sel ? 0xFF04101Fu : 0xC0061427u, sel ? 0xFF0A1D38u : 0xC0061427u, sel ? UI_AMBER : UI_EDGE_LO, 0.5f);
+        if (g_box[b][0]) text_end(u, 8.0f, 109, y + 2.8f, CW - 104 - 18 - 12, g_box[b], UI_WHITE);
+        else ui_text(u, UI_REGULAR, 8.0f, 109, y + 2.8f, b == B_PATCH || b == B_US ? "Not chosen (optional)" : "Choose a file...", UI_DIM);
+        if (b == B_PATCH && g_kind[B_GAME] == K_OK && g_needs_patch && !g_box[b][0]) ui_text_right(u, UI_BOLD, 7.4f, CW - 24, y + 3.1f, "Needed for this disc", UI_AMBER);
+        ui_text_cut(u, UI_REGULAR, 7.2f, 104, y + 15.6f, CW - 104 - 18, g_msg[b], g_kind[b] == K_OK ? UI_GREEN : g_kind[b] == K_ERROR ? UI_RED : UI_DIM);
+        place(b, 12, y - 2, CW - 24, 26);
+        y += 27;
+    }
+    static const char *const OPT[3] = { "Put a shortcut on the desktop", "Keep the build tools (750 MB): later updates are faster", "Add to Steam (Steam has to be closed)" };
+    const int *val[3] = { &g_opt_desktop, &g_opt_tools, &g_opt_steam };
+    y += 1;
+    for (int i = 0; i < 3; i++) {
+        const int sel = g_sel == R_DESKTOP + i;
+        if (sel) ui_pick(u, 12, y - 1.5f, CW - 24, 13);
+        ui_box(u, 18, y + 0.8f, 8.4f, 8.4f, 0, 0, 0, 0, 0xFF04101Fu, 0xFF0A1D38u, sel ? UI_AMBER : UI_EDGE, 0.6f);
+        if (*val[i]) { ui_line(u, 20.0f, y + 5.2f, 21.8f, y + 7.2f, 1.1f, UI_GREEN); ui_line(u, 21.8f, y + 7.2f, 25.0f, y + 2.8f, 1.1f, UI_GREEN); }
+        ui_text(u, UI_REGULAR, 8.4f, 32, y + 1.8f, OPT[i], sel ? UI_WHITE : UI_TEXT);
+        place(R_DESKTOP + i, 12, y - 1.5f, CW - 24, 13);
+        y += 13.4f;
+    }
+    y += 3;
+    draw_button(u, R_INSTALL, 18, y, 78, done_here() ? "Play" : g_running ? "Installing..." : is_install(g_box[B_DIR]) ? "Update" : "Install", done_here() || ready());
+    draw_button(u, R_QUIT, 102, y, 56, g_running ? "Stop" : "Quit", 1);
+    if (g_running || g_progress_milli > 0) draw_bar(u, 170, y + 4, CW - 170 - 18, 7);
+    y += 20;
+    draw_log(u, y, CH - 23 - y + 1);
+    if (g_pick_note[0]) { ui_text_cut(u, UI_REGULAR, 7.6f, 14, CH - 13.2f, CW - 28, g_pick_note, UI_RED); return; }
+    float x = prompt(u, 14, PADI_CROSS, VK_RETURN, g_sel < B_N ? "Choose" : g_sel >= R_DESKTOP && g_sel <= R_STEAM ? "Change" : "Accept");
+    if (g_input != IC_KEYS) x = prompt(u, x, PADI_START, 0, "Install");
+    x = prompt(u, x, PADI_SELECT, VK_ESCAPE, "Quit");
+    if (g_input == IC_KEYS && g_sel < B_N) ui_text(u, UI_REGULAR, 7.6f, x, CH - 13.2f, "You can also type or paste a path", UI_DIM);
 }
 
 static void pick_cb(void *user, const char *const *files, int filter) {
@@ -802,6 +815,15 @@ static void pick(int b) {
     if (b == B_DIR) { SDL_ShowOpenFolderDialog(pick_cb, NULL, g_win, start, false); return; }
     static const SDL_DialogFileFilter ISO[] = { { "PSP disc images", "iso;ISO" } }, PATCH[] = { { "xdelta patches", "xdelta;XDELTA" } };
     SDL_ShowOpenFileDialog(pick_cb, NULL, g_win, b == B_PATCH ? PATCH : ISO, 1, start, false);
+}
+
+/* The game, once this window and its folder are gone (linux_sh_header.sh). */
+static void play_after(const char *dir) {
+    const char *p = getenv("PLUS1_RELAUNCH");
+    FILE *f = p && *p ? fopen(p, "w") : NULL;
+    if (!f) return;
+    fprintf(f, "%s/InfinityPlus1\n", dir);
+    fclose(f);
 }
 
 static job g_job;
@@ -830,33 +852,46 @@ static void start_install(void) {
     g_job.shortcut = g_opt_desktop;
     g_job.keep_tools = g_opt_tools;
     g_job.steam = g_opt_steam;
+    g_job.update = g_update;
     g_result = -1;
     g_running = 1;
     pthread_t t;
     if (pthread_create(&t, NULL, install_thread, NULL) != 0) { g_running = 0; slog(1, "Cannot start the installation."); return; }
     pthread_detach(t);
 }
-static void activate(int row) {
-    if (g_running) { if (row == R_QUIT) { g_cancel = 1; const pid_t c = g_child; if (c > 0) kill(c, SIGTERM); } return; }
+static void stop_install(void) { g_cancel = 1; const pid_t c = g_child; if (c > 0) kill(c, SIGTERM); }
+static int activate(int row) {      /* 1: close the window */
+    if (g_running) { if (row == R_QUIT) stop_install(); return 0; }
+    if (row == R_QUIT) return 1;
+    if (row == R_INSTALL && done_here()) { play_after(g_job.dir); return 1; }
     if (row < B_N) pick(row);
     else if (row == R_DESKTOP) g_opt_desktop ^= 1;
     else if (row == R_TOOLS) g_opt_tools ^= 1;
     else if (row == R_STEAM) g_opt_steam ^= 1;
     else if (row == R_INSTALL) start_install();
+    return 0;
 }
 static int row_at(float x, float y) {
-    (void)x;
-    for (int r = 0; r < R_N; r++) {
-        const int h = r < B_N ? 28 : 12;
-        if (y >= row_y[r] - 2 && y < row_y[r] - 2 + h) {
-            if (r == R_INSTALL || r == R_QUIT) return x < 20 + 15 * 6 - 4 ? R_INSTALL : x < 20 + 21 * 6 ? R_QUIT : -1;
-            return r;
-        }
-    }
+    for (int r = 0; r < R_N; r++) if (g_at[r].w > 0 && x >= g_at[r].x && y >= g_at[r].y && x < g_at[r].x + g_at[r].w && y < g_at[r].y + g_at[r].h) return r;
     return -1;
+}
+/* A controller's kind, for the prompts. */
+static int pad_kind(SDL_JoystickID id) {
+    const char *deck = getenv("SteamDeck");
+    if ((deck && deck[0] == '1') || SDL_GetGamepadVendorForID(id) == 0x28DE) return IC_DECK;
+    switch (SDL_GetGamepadTypeForID(id)) {
+    case SDL_GAMEPAD_TYPE_XBOX360: return IC_XBOX360;
+    case SDL_GAMEPAD_TYPE_PS3: return IC_PS3;
+    case SDL_GAMEPAD_TYPE_PS4: return IC_PS4;
+    case SDL_GAMEPAD_TYPE_PS5: return IC_PS5;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO: case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT: case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: return IC_SWITCH;
+    default: return IC_XBOX;
+    }
 }
 static void edit(int b, const char *add, int backspace) {
     if (g_running || b >= B_N) return;
+    g_result = -1;
     size_t l = strlen(g_box[b]);
     if (backspace) { while (l && (g_box[b][l - 1] & 0xC0) == 0x80) l--; if (l) l--; g_box[b][l] = 0; }
     if (add) {
@@ -875,14 +910,15 @@ static int window_main(void) {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) { fprintf(stderr, "setup: SDL: %s\n", SDL_GetError()); return 1; }
     char title[200];
     const char *lab = getenv("PSP2I_WINDOW_LABEL");
-    snprintf(title, sizeof title, "InfinityPlus1 Setup%s%s", lab && *lab ? " - " : "", lab && *lab ? lab : "");
+    snprintf(title, sizeof title, "InfinityPlus1 %s%s%s", g_update ? "Update" : "Setup", lab && *lab ? " - " : "", lab && *lab ? lab : "");
     SDL_Renderer *ren = NULL;
-    if (!SDL_CreateWindowAndRenderer(title, CW * 2, CH * 2, SDL_WINDOW_RESIZABLE, &g_win, &ren)) { fprintf(stderr, "setup: window: %s\n", SDL_GetError()); return 1; }
+    if (!SDL_CreateWindowAndRenderer(title, 960, 600, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &g_win, &ren)) { fprintf(stderr, "setup: window: %s\n", SDL_GetError()); return 1; }
     SDL_SetRenderLogicalPresentation(ren, CW, CH, SDL_LOGICAL_PRESENTATION_LETTERBOX);
-    SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, CW, CH);
-    SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
+    SDL_Texture *tex = NULL;
+    menu_image im = { NULL, 0, 0, 0 };
     SDL_StartTextInput(g_win);
     recheck();
+    if (g_update) { start_install(); if (!g_running) g_update = 0; }
     /* developer switches (tests): PLUS1_SETUP_TRYPICK=1 opens the file picker at once; PLUS1_SETUP_SHOT=<file.ppm>
      * saves the window's picture after PLUS1_SETUP_SHOT_MS (default 3000) ms, then quits; PLUS1_SETUP_KEYS=Down,Down,Return
      * presses those keys (SDL key names), one a frame from 1 s on, through the same event handling as real keys */
@@ -912,45 +948,50 @@ static int window_main(void) {
             SDL_ConvertEventToRenderCoordinates(ren, &e);
             switch (e.type) {
             case SDL_EVENT_QUIT:
-                if (g_running) { g_cancel = 1; const pid_t c = g_child; if (c > 0) kill(c, SIGTERM); }
+                if (g_running) stop_install();
                 else quit = 1;
                 break;
             case SDL_EVENT_GAMEPAD_ADDED: SDL_OpenGamepad(e.gdevice.which); break;
             case SDL_EVENT_KEY_DOWN: {
                 const SDL_Keycode k = e.key.key;
+                g_input = IC_KEYS;
+                if (g_update) { if (k == SDLK_ESCAPE) stop_install(); break; }
                 if (g_wlog) { fprintf(g_wlog, "key %s (row %d)\n", SDL_GetKeyName(k), g_sel); fflush(g_wlog); }
                 const int ctrl = (e.key.mod & SDL_KMOD_CTRL) != 0;
                 if (k == SDLK_UP) g_sel = (g_sel + R_N - 1) % R_N;
                 else if (k == SDLK_DOWN || k == SDLK_TAB) g_sel = (g_sel + 1) % R_N;
                 else if (k == SDLK_LEFT && g_sel == R_QUIT) g_sel = R_INSTALL;
                 else if (k == SDLK_RIGHT && g_sel == R_INSTALL) g_sel = R_QUIT;
-                else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) { if (g_sel == R_QUIT && !g_running) quit = 1; else activate(g_sel); }
+                else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) { if (activate(g_sel)) quit = 1; }
                 else if (k == SDLK_SPACE && g_sel >= R_DESKTOP) activate(g_sel);
                 else if (k == SDLK_ESCAPE) { if (!g_running) quit = 1; }
                 else if (k == SDLK_BACKSPACE) edit(g_sel, NULL, 1);
-                else if (k == SDLK_DELETE && g_sel < B_N && !g_running) { g_box[g_sel][0] = 0; recheck(); }
+                else if (k == SDLK_DELETE && g_sel < B_N && !g_running) { g_box[g_sel][0] = 0; g_result = -1; recheck(); }
                 else if (ctrl && k == SDLK_V && g_sel < B_N) { char *c = SDL_GetClipboardText(); if (c) { edit(g_sel, c, 0); SDL_free(c); } }
                 break;
             }
             case SDL_EVENT_TEXT_INPUT:
+                if (g_update) break;
                 if (g_sel < B_N && !(g_sel >= R_DESKTOP) && strcmp(e.text.text, " ") != 0) edit(g_sel, e.text.text, 0);
                 else if (g_sel < B_N && !strcmp(e.text.text, " ") && g_box[g_sel][0]) edit(g_sel, " ", 0);   /* spaces in paths */
                 break;
-            case SDL_EVENT_MOUSE_MOTION: { const int r = row_at(e.motion.x, e.motion.y); if (r >= 0) g_sel = r; break; }
+            case SDL_EVENT_MOUSE_MOTION: { const int r = row_at(e.motion.x, e.motion.y); if (r >= 0 && (e.motion.xrel != 0.0f || e.motion.yrel != 0.0f)) { g_sel = r; g_input = IC_KEYS; } break; }
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
                 if (e.button.button == SDL_BUTTON_LEFT) {
                     const int r = row_at(e.button.x, e.button.y);
-                    if (r >= 0) { g_sel = r; if (r == R_QUIT && !g_running) quit = 1; else activate(r); }
+                    if (r >= 0) { g_sel = r; if (activate(r)) quit = 1; }
                 }
                 break;
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+                g_input = pad_kind(e.gbutton.which);
+                if (g_update) { if (e.gbutton.button == SDL_GAMEPAD_BUTTON_EAST) stop_install(); break; }
                 switch (e.gbutton.button) {
                 case SDL_GAMEPAD_BUTTON_DPAD_UP: g_sel = (g_sel + R_N - 1) % R_N; break;
                 case SDL_GAMEPAD_BUTTON_DPAD_DOWN: g_sel = (g_sel + 1) % R_N; break;
                 case SDL_GAMEPAD_BUTTON_DPAD_LEFT: if (g_sel == R_QUIT) g_sel = R_INSTALL; break;
                 case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: if (g_sel == R_INSTALL) g_sel = R_QUIT; break;
-                case SDL_GAMEPAD_BUTTON_SOUTH: if (g_sel == R_QUIT && !g_running) quit = 1; else activate(g_sel); break;
-                case SDL_GAMEPAD_BUTTON_START: g_sel = R_INSTALL; activate(R_INSTALL); break;
+                case SDL_GAMEPAD_BUTTON_SOUTH: if (activate(g_sel)) quit = 1; break;
+                case SDL_GAMEPAD_BUTTON_START: g_sel = R_INSTALL; if (activate(R_INSTALL)) quit = 1; break;
                 case SDL_GAMEPAD_BUTTON_BACK: if (!g_running) quit = 1; break;
                 default: break;
                 }
@@ -960,23 +1001,44 @@ static int window_main(void) {
         }
         const int pd = g_pick_done;
         if (g_pick_box >= 0 && pd) {
-            if (pd == 1) { snprintf(g_box[g_pick_box], PATHN, "%s", g_pick_result); recheck(); }
+            if (pd == 1) { snprintf(g_box[g_pick_box], PATHN, "%s", g_pick_result); g_result = -1; recheck(); }
             if (pd == 2) slog(1, "%s", g_pick_note);
             g_pick_box = -1;
             g_pick_done = 0;
         }
-        draw();
+        static int was_running;
+        if (was_running && !g_running) recheck();          /* what the folder's line says changed */
+        was_running = g_running;
+        if (g_update && !g_running) {
+            if (g_result == 0) { play_after(g_job.dir); quit = 1; }
+            else { g_update = 0; g_sel = R_INSTALL; recheck(); SDL_SetWindowTitle(g_win, "InfinityPlus1 Setup"); }   /* it failed: from here on as any setup */
+        }
+        {   /* the picture as large as its place in the window, at most 1920 wide */
+            int ww = 0, wh = 0;
+            SDL_GetWindowSizeInPixels(g_win, &ww, &wh);
+            int w = ww * CH < wh * CW ? ww : wh * CW / CH;
+            w = w < CW ? CW : w > 1920 ? 1920 : w;
+            if (!tex || w != im.w) {
+                if (tex) SDL_DestroyTexture(tex);
+                free(im.px);
+                im.w = w; im.h = w * CH / CW;
+                im.px = (uint32_t *)calloc((size_t)im.w * (size_t)im.h, 4);
+                tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, im.w, im.h);
+                if (!im.px || !tex) { fprintf(stderr, "setup: picture: %s\n", SDL_GetError()); return 1; }
+            }
+        }
+        draw(&im);
         if (shot && *shot && SDL_GetTicks() - t_start > shot_ms) {
             FILE *f = fopen(shot, "wb");
-            if (f) { fprintf(f, "P6\n%d %d\n255\n", CW, CH); for (int i = 0; i < CW * CH; i++) { const uint8_t c[3] = { (uint8_t)(g_px[i] >> 16), (uint8_t)(g_px[i] >> 8), (uint8_t)g_px[i] }; fwrite(c, 1, 3, f); } fclose(f); }
+            if (f) { fprintf(f, "P6\n%d %d\n255\n", im.w, im.h); for (int i = 0; i < im.w * im.h; i++) { const uint8_t c[3] = { (uint8_t)(im.px[i] >> 16), (uint8_t)(im.px[i] >> 8), (uint8_t)im.px[i] }; fwrite(c, 1, 3, f); } fclose(f); }
             quit = 1;
         }
-        SDL_UpdateTexture(tex, NULL, g_px, CW * 4);
+        SDL_UpdateTexture(tex, NULL, im.px, im.w * 4);
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
         SDL_RenderTexture(ren, tex, NULL, NULL);
         SDL_RenderPresent(ren);
-        SDL_Delay(16);
+        SDL_Delay(25);
     }
     SDL_Quit();
     return g_result == 0 ? 0 : g_result == 1 ? 1 : 0;
@@ -1042,7 +1104,14 @@ int main(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "--install")) return cli_main(argc, argv);
     const char *home = getenv("HOME");
     snprintf(g_box[B_DIR], PATHN, "%s/Games/InfinityPlus1", home ? home : "");
-    if (g_setup_dir[0]) fill_from(g_setup_dir, g_box);
+    if (argc >= 4 && !strcmp(argv[1], "--update") && !strcmp(argv[2], "--dir")) {
+        char tools[PATHN];
+        snprintf(g_box[B_DIR], PATHN, "%s", argv[3]);
+        snprintf(tools, sizeof tools, "%s/build/zig", argv[3]);
+        g_opt_desktop = 0;
+        g_opt_tools = dir_exists(tools);
+        g_update = 1;
+    } else if (g_setup_dir[0]) fill_from(g_setup_dir, g_box);
     /* the window's log, for the player and for bug reports: what it found, keys pressed, every message */
     if (home && *home) {
         char d[1100];

@@ -11,7 +11,11 @@
 #define REPO      "SwiftDissonance/Plus1-RetroAchievements"      /* another fork: its own */
 #define LATEST    "https://api.github.com/repos/" REPO "/releases/latest"
 #define FILES     "https://github.com/" REPO "/releases/download/"
-#define SETUP     "InfinityPlus1_Setup.exe"
+#ifdef _WIN32
+#  define SETUP   "InfinityPlus1_Setup.exe"
+#else
+#  define SETUP   "InfinityPlus1-Setup-linux.sh"
+#endif
 #define MAX_JSON  (512u * 1024u)
 #define MAX_SETUP (1024ull * 1024ull * 1024ull)
 
@@ -27,6 +31,7 @@ static SRWLOCK g_lock = SRWLOCK_INIT;
 #  define drop_dir(p) (void)_rmdir(p)
 static void nap(int ms) { Sleep((DWORD)ms); }
 #else
+#  include <dlfcn.h>
 #  include <pthread.h>
 #  include <sys/stat.h>
 #  include <time.h>
@@ -50,6 +55,8 @@ static struct {
 } U;
 
 /* ---- reading a release ---------------------------------------------------- */
+
+const char *const update_setup_name = SETUP;
 
 int update_number(const char *v) {
     const char *p = v ? strstr(v, "-RA") : NULL;
@@ -266,6 +273,59 @@ static int windows_fetch(const char *url, const char *user_agent, update_sink si
     return status;
 }
 #else
+/* libcurl, as the achievements use it (rl_ra_http.c loads it and makes it ready, once for both). The option numbers are
+ * curl.h's, the same since they were added. */
+int rl__ra_http_builtin_usable(void);
+static struct {
+    void *(*init)(void);
+    int   (*setopt)(void *, int, ...);
+    int   (*perform)(void *);
+    int   (*getinfo)(void *, int, ...);
+    void  (*cleanup)(void *);
+} C;
+typedef struct { void *h; update_sink sink; void *ud; int stopped; } curl_body;
+static long curl_status(void *h) { long code = 0; C.getinfo(h, 0x200002 /* RESPONSE_CODE */, &code); return code; }
+static size_t curl_part(char *p, size_t size, size_t n, void *ud) {
+    curl_body *b = (curl_body *)ud;
+    if (curl_status(b->h) == 200 && !b->sink(b->ud, p, size * n)) { b->stopped = 1; return 0; }
+    return size * n;
+}
+static int linux_fetch(const char *url, const char *user_agent, update_sink sink, void *ud) {
+    curl_body b = { C.init(), sink, ud, 0 };
+    if (!b.h) return -1;
+    C.setopt(b.h, 10002 /* URL */, url);
+    C.setopt(b.h, 10018 /* USERAGENT */, user_agent);
+    C.setopt(b.h, 181 /* PROTOCOLS */, 2L);                 /* https only, */
+    C.setopt(b.h, 182 /* REDIR_PROTOCOLS */, 2L);           /* also where GitHub sends us on */
+    C.setopt(b.h, 52 /* FOLLOWLOCATION */, 1L);
+    C.setopt(b.h, 68 /* MAXREDIRS */, 5L);
+    C.setopt(b.h, 99 /* NOSIGNAL */, 1L);
+    C.setopt(b.h, 78 /* CONNECTTIMEOUT */, 15L);
+    C.setopt(b.h, 19 /* LOW_SPEED_LIMIT */, 1L);            /* nothing for 30 seconds: cut off */
+    C.setopt(b.h, 20 /* LOW_SPEED_TIME */, 30L);
+    C.setopt(b.h, 20011 /* WRITEFUNCTION */, curl_part);
+    C.setopt(b.h, 10001 /* WRITEDATA */, (void *)&b);
+    const int rc = C.perform(b.h);
+    const long code = curl_status(b.h);
+    C.cleanup(b.h);
+    return (rc == 0 || b.stopped) && code > 0 ? (int)code : -1;
+}
+static int linux_fetch_ready(void) {
+    static const char *const NAMES[] = { "libcurl.so.4", "libcurl-gnutls.so.4", "libcurl-nss.so.4", "libcurl.so" };
+    void *lib = NULL;
+    if (C.init) return 1;
+    if (!rl__ra_http_builtin_usable()) return 0;
+    for (size_t i = 0; i < sizeof NAMES / sizeof NAMES[0] && !lib; i++) lib = dlopen(NAMES[i], RTLD_NOW | RTLD_LOCAL);
+    if (!lib) return 0;
+    *(void **)&C.setopt = dlsym(lib, "curl_easy_setopt");
+    *(void **)&C.perform = dlsym(lib, "curl_easy_perform");
+    *(void **)&C.getinfo = dlsym(lib, "curl_easy_getinfo");
+    *(void **)&C.cleanup = dlsym(lib, "curl_easy_cleanup");
+    if (!C.setopt || !C.perform || !C.getinfo || !C.cleanup) return 0;
+    *(void **)&C.init = dlsym(lib, "curl_easy_init");
+    return C.init != NULL;
+}
+
 static void *thread(void *p) { (void)p; work(); return NULL; }
 static int thread_start(void) {
     pthread_t t;
@@ -295,7 +355,7 @@ update_fetch update_system_fetch(void) {
 #ifdef _WIN32
     return windows_fetch;
 #else
-    return NULL;
+    return linux_fetch_ready() ? linux_fetch : NULL;
 #endif
 }
 

@@ -18,6 +18,13 @@ static int g_run, g_fail;
 #define CHECK(c) do { g_run++; if (!(c)) { g_fail++; fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 #define REPO "https://github.com/SwiftDissonance/Plus1-RetroAchievements/releases/download/"
+#ifdef _WIN32
+#  define SETUP "InfinityPlus1_Setup.exe"
+#  define OTHER "InfinityPlus1-Setup-linux.sh"
+#else
+#  define SETUP "InfinityPlus1-Setup-linux.sh"
+#  define OTHER "InfinityPlus1_Setup.exe"
+#endif
 #define SIZE 200000
 static uint8_t g_setup[SIZE];
 static char g_sha[65];
@@ -26,11 +33,11 @@ static char g_json[8192];
 
 static const char *release(const char *tag, const char *url, const char *digest, const char *extra) {
     static char def[400], dig[80];
-    snprintf(def, sizeof def, REPO "%s/InfinityPlus1_Setup.exe", tag);
+    snprintf(def, sizeof def, REPO "%s/" SETUP, tag);
     snprintf(dig, sizeof dig, "sha256:%s", g_sha);
     snprintf(g_json, sizeof g_json,
         "{\"tag_name\":\"%s\",%s\"body\":\"An intro.\\r\\n\\r\\n## New in this version\\r\\n- **Bold** and [a link](https://x.y/z) here\\r\\n* `Two`\\r\\n\\r\\n## Installing\\r\\n- not this\","
-        "\"assets\":[{\"name\":\"other.txt\",\"size\":1},{\"name\":\"InfinityPlus1_Setup.exe\",\"size\":%d,\"digest\":\"%s\",\"browser_download_url\":\"%s\"}]}",
+        "\"assets\":[{\"name\":\"" OTHER "\",\"size\":1},{\"name\":\"" SETUP "\",\"size\":%d,\"digest\":\"%s\",\"browser_download_url\":\"%s\"}]}",
         tag, extra ? extra : "", SIZE, digest ? digest : dig, url ? url : def);
     return g_json;
 }
@@ -62,22 +69,22 @@ static int settle(void) {      /* until the thread is through */
     return -1;
 }
 static int there(const char *p) { FILE *f = fopen(p, "rb"); if (f) fclose(f); return f != NULL; }
-#define EXE "./update/InfinityPlus1_Setup.exe"
+#define EXE "./update/" SETUP
 
 static void test_reading(void) {
     static update_release r;
     CHECK(update_number("Plus2-RA12") == 12 && update_number("Plus2") == 0 && update_number("Plus3-RA1") == 1 && update_number("") == 0 && update_number(NULL) == 0 && update_number("x-RA-3") == 0);
-    CHECK(update_parse(release("Plus2-RA3", NULL, NULL, NULL), &r) && !strcmp(r.tag, "Plus2-RA3") && r.size == SIZE && !strcmp(r.url, REPO "Plus2-RA3/InfinityPlus1_Setup.exe"));
+    CHECK(update_parse(release("Plus2-RA3", NULL, NULL, NULL), &r) && !strcmp(r.tag, "Plus2-RA3") && r.size == SIZE && !strcmp(r.url, REPO "Plus2-RA3/" SETUP));
     CHECK(!strcmp(r.notes, "Bold and a link here\nTwo"));
-    CHECK(!update_parse(release("Plus2-RA3", "https://example.com/InfinityPlus1_Setup.exe", NULL, NULL), &r));          /* from somewhere else */
-    CHECK(!update_parse(release("Plus2-RA3", REPO "Plus2-RA2/InfinityPlus1_Setup.exe", NULL, NULL), &r));                /* another release's */
+    CHECK(!update_parse(release("Plus2-RA3", "https://example.com/" SETUP, NULL, NULL), &r));          /* from somewhere else */
+    CHECK(!update_parse(release("Plus2-RA3", REPO "Plus2-RA2/" SETUP, NULL, NULL), &r));                /* another release's */
     CHECK(!update_parse(release("Plus2-RA3", NULL, "", NULL), &r) && !update_parse(release("Plus2-RA3", NULL, "sha256:12", NULL), &r) && !update_parse(release("Plus2-RA3", NULL, "md5:00", NULL), &r));
     CHECK(!update_parse(release("Plus2-RA3", NULL, NULL, "\"draft\":true,"), &r) && !update_parse(release("Plus2-RA3", NULL, NULL, "\"prerelease\":true,"), &r));
     CHECK(!update_parse(release("Plus3", NULL, NULL, NULL), &r) && !update_parse(release("a/../b-RA3", NULL, NULL, NULL), &r));
     CHECK(!update_parse("", &r) && !update_parse("{}", &r) && !update_parse("[1,2", &r) && !update_parse("{\"tag_name\":5,\"assets\":7}", &r));
     static char big[7000], json[8000];
     memset(big, 'a', sizeof big - 1);
-    snprintf(json, sizeof json, "{\"tag_name\":\"Plus2-RA3\",\"body\":\"%s\",\"assets\":[{\"name\":\"InfinityPlus1_Setup.exe\",\"size\":5,\"digest\":\"sha256:%s\",\"browser_download_url\":\"" REPO "Plus2-RA3/InfinityPlus1_Setup.exe\"}]}", big, g_sha);
+    snprintf(json, sizeof json, "{\"tag_name\":\"Plus2-RA3\",\"body\":\"%s\",\"assets\":[{\"name\":\"" SETUP "\",\"size\":5,\"digest\":\"sha256:%s\",\"browser_download_url\":\"" REPO "Plus2-RA3/" SETUP "\"}]}", big, g_sha);
     CHECK(update_parse(json, &r) && strlen(r.notes) < UPDATE_NOTES);
 }
 
@@ -88,7 +95,7 @@ static void start(const char *version) {
     g_status = 200;
 }
 
-/* --live <GitHub's answer in a file>: the real GitHub through this system's own requests (Windows; the Setup
+/* --live <GitHub's answer in a file>: the real GitHub through this system's own requests (the Setup
  * workflow runs it). As a version before the newest release it also downloads that release's setup and checks it. A build
  * machine is often over GitHub's limit for questions (403, 429): then the answer comes from the file. */
 static const char *g_answer;

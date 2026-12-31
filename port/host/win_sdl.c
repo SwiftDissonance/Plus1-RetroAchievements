@@ -56,12 +56,15 @@ typedef union { uint32_t type; uint8_t pad[128]; } SDL_Event;   /* SDL_Event is 
 #define SDL_EVENT_WINDOW_OCCLUDED      0x216
 #define SDL_EVENT_MOUSE_MOTION         0x400
 #define SDL_EVENT_MOUSE_BUTTON_DOWN    0x401
+#define SDL_EVENT_MOUSE_BUTTON_UP      0x402
 #define SDL_EVENT_MOUSE_WHEEL          0x403
 /* SDL_MouseMotionEvent and SDL_MouseButtonEvent: x (offset 28) and y (32), floats in window units; the
- * button (24: 1 left, 3 right). SDL_MouseWheelEvent: y (28), up is positive. */
+ * button (24: 1 left, 2 middle, 3 right, 4 and 5 the side ones); a motion's way (36, 40). SDL_MouseWheelEvent: y (28), up is positive. */
 #define MOUSE_OFF_BUTTON 24
 #define MOUSE_OFF_X      28
 #define MOUSE_OFF_Y      32
+#define MOUSE_OFF_DX     36
+#define MOUSE_OFF_DY     40
 #define TEXT_OFF_TEXT   24
 /* SDL_KeyboardEvent (SDL_events.h): type, reserved, timestamp (8), windowID, which, scancode,
  * key (offset 28), mod (32), raw (34), down (36), repeat (37) */
@@ -97,6 +100,9 @@ static struct {
     uint64_t      (*GetWindowFlags)(SDL_Window *);
     bool          (*PushEvent)(SDL_Event *);
     uint32_t      (*GetWindowID)(SDL_Window *);
+    bool          (*SetWindowRelativeMouseMode)(SDL_Window *, bool);
+    uint32_t      (*GetPrimaryDisplay)(void);
+    bool          (*GetDisplayBounds)(uint32_t, int *);     /* an SDL_Rect: x, y, w, h */
 } V;
 
 static HMODULE       g_dll;
@@ -126,6 +132,9 @@ static int load(void) {
     GET(MinimizeWindow, "SDL_MinimizeWindow"); GET(RestoreWindow, "SDL_RestoreWindow"); GET(SyncWindow, "SDL_SyncWindow");
     GET(GetWindowFlags, "SDL_GetWindowFlags"); GET(PushEvent, "SDL_PushEvent"); GET(GetWindowID, "SDL_GetWindowID");
 #undef GET
+    *(FARPROC *)&V.SetWindowRelativeMouseMode = GetProcAddress(g_dll, "SDL_SetWindowRelativeMouseMode");
+    *(FARPROC *)&V.GetPrimaryDisplay = GetProcAddress(g_dll, "SDL_GetPrimaryDisplay");
+    *(FARPROC *)&V.GetDisplayBounds = GetProcAddress(g_dll, "SDL_GetDisplayBounds");
     return 0;
 }
 
@@ -225,6 +234,14 @@ void win_sdl_show(int w, int h, int fullscreen) {
 }
 
 void win_sdl_title(const char *title) { if (g_win) V.SetWindowTitle(g_win, title); snprintf(g_title, sizeof g_title, "%s", title); }
+
+int win_sdl_small_screen(int w, int h) {
+    const char *deck = getenv("SteamDeck");
+    int r[4] = { 0 };
+    if (deck && deck[0] == '1') return 1;
+    if (!g_win || !V.GetPrimaryDisplay || !V.GetDisplayBounds || !V.GetDisplayBounds(V.GetPrimaryDisplay(), r)) return 0;
+    return r[2] < w || r[3] < h;
+}
 
 int win_sdl_size(int *w, int *h) {
     *w = *h = 0;
@@ -339,12 +356,27 @@ static uint64_t now_ms(void) {
     return (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
 }
 
+static int   g_held;                /* the mouse is the camera's */
+static float g_moved_x, g_moved_y;
+void win_sdl_mouse_hold(int on) {
+    if (!g_win || !V.SetWindowRelativeMouseMode || on == g_held) return;
+    g_held = V.SetWindowRelativeMouseMode(g_win, on != 0) && on;
+    g_moved_x = g_moved_y = 0.0f;
+}
+int win_sdl_mouse_moved(int *dx, int *dy) {     /* whole steps; the rest stays for the next call */
+    *dx = (int)g_moved_x; *dy = (int)g_moved_y;
+    g_moved_x -= (float)*dx; g_moved_y -= (float)*dy;
+    return g_held;
+}
+
 static void (*g_mouse)(int what, int x, int y);
-void win_sdl_on_mouse(void (*mouse)(int what, int x, int y)) { g_mouse = mouse; }
+static void (*g_button)(unsigned vk, int down, int x, int y);
+void win_sdl_on_mouse(void (*mouse)(int what, int x, int y), void (*button)(unsigned vk, int down, int x, int y)) { g_mouse = mouse; g_button = button; }
 static void mouse_event(const SDL_Event *e) {
     static float x, y;
     float v;
     int w = 0, h = 0, pw = 0, ph = 0, what = PTR_MOVE;
+    unsigned vk = 0;
     if (e->type == SDL_EVENT_MOUSE_WHEEL) {
         memcpy(&v, e->pad + MOUSE_OFF_X, sizeof v);
         if (v == 0.0f) return;
@@ -352,13 +384,23 @@ static void mouse_event(const SDL_Event *e) {
     } else {
         memcpy(&x, e->pad + MOUSE_OFF_X, sizeof x);
         memcpy(&y, e->pad + MOUSE_OFF_Y, sizeof y);
-        if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
-            if (e->pad[MOUSE_OFF_BUTTON] != 1 && e->pad[MOUSE_OFF_BUTTON] != 3) return;
-            what = e->pad[MOUSE_OFF_BUTTON] == 1 ? PTR_LEFT : PTR_RIGHT;
+        if (e->type != SDL_EVENT_MOUSE_MOTION) {
+            static const uint8_t VK[6] = { 0, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON, VK_XBUTTON1, VK_XBUTTON2 };
+            const unsigned b = (unsigned char)e->pad[MOUSE_OFF_BUTTON];
+            if (b < 1 || b > 5) return;
+            vk = VK[b];
+        } else if (g_held) {
+            memcpy(&v, e->pad + MOUSE_OFF_DX, sizeof v); g_moved_x += v;
+            memcpy(&v, e->pad + MOUSE_OFF_DY, sizeof v); g_moved_y += v;
+            return;
         }
     }
     if (!V.GetWindowSize(g_win, &w, &h) || !V.GetWindowSizeInPixels(g_win, &pw, &ph) || w <= 0 || h <= 0) return;
-    g_mouse(what, (int)(x * (float)pw / (float)w), (int)(y * (float)ph / (float)h));
+    const int px = (int)(x * (float)pw / (float)w), py = (int)(y * (float)ph / (float)h);
+    if (vk) {
+        g_down[vk] = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN;     /* let go too when the window loses the focus */
+        g_button(vk, g_down[vk], px, py);
+    } else g_mouse(what, px, py);
 }
 
 int win_sdl_pump(void (*key)(unsigned msg, unsigned vk, int repeat)) {
@@ -414,7 +456,7 @@ int win_sdl_pump(void (*key)(unsigned msg, unsigned vk, int repeat)) {
                 if (vk == VK_RETURN || vk == VK_BACK || vk == VK_ESCAPE || vk == VK_TAB) key(WM_CHAR, vk, 0);
             }
             else { key(WM_KEYUP, vk, 0); g_down[vk] = 0; }
-        } else if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_WHEEL) {
+        } else if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP || e.type == SDL_EVENT_MOUSE_WHEEL) {
             if (g_mouse) mouse_event(&e);
         } else if (e.type == SDL_EVENT_TEXT_INPUT && key) {
             const char *t;

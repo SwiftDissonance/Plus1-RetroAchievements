@@ -1,13 +1,14 @@
 An unofficial fork of [∞+1](https://gitlab.com/rolandhazoto/Plus1) with RetroAchievements and a new settings menu.
 
 ## New in this version
-- Button prompts follow what you play with: Xbox, PlayStation, Nintendo, Steam Deck, or keyboard and mouse, switching as you pick one up
-- They change in the settings menu and in the game itself, with art by Kenney
-- To always show the same buttons, use F1 > Controls > Button prompts
+- A Linux version, also for the Steam Deck, with its own setup. It is new and little tested: please report what does not work
+- On Linux the game can update itself from F1 > Updates, just as on Windows
+- On Linux the mouse works in the game: its buttons and the mouse camera
 
 ## Installing
-Download `InfinityPlus1_Setup.exe` below and run it. Choose your own disc image, or your existing install folder to update it by hand: your saves and settings are kept. No game files are included.
+Choose your own disc image, or your existing install folder to update it by hand: your saves and settings are kept. No game files are included, and your disc image must be one that [RetroAchievements supports](https://retroachievements.org/game/18762/hashes).
 
-- Your disc image must be one that [RetroAchievements supports](https://retroachievements.org/game/18762/hashes).
-- The setup is not signed, so Windows may show "Windows protected your PC". Click **More info**, then **Run anyway**.
-- Windows only. Please report problems on this fork's [Issues page](https://github.com/SwiftDissonance/Plus1-RetroAchievements/issues), not to the original project.
+- **Windows:** download `InfinityPlus1_Setup.exe` below and run it. The setup is not signed, so Windows may show "Windows protected your PC". Click **More info**, then **Run anyway**.
+- **Linux and Steam Deck:** download `InfinityPlus1-Setup-linux.sh` below, then open a terminal in its folder and enter `sh InfinityPlus1-Setup-linux.sh`. On a Steam Deck do this in Desktop Mode, and close Steam first if you want the setup to add the game to it. [More about Linux](https://github.com/SwiftDissonance/Plus1-RetroAchievements#linux-and-steam-deck)
+
+Please report problems on this fork's [Issues page](https://github.com/SwiftDissonance/Plus1-RetroAchievements/issues), not to the original project.

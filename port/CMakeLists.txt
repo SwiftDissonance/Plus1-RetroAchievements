@@ -75,6 +75,7 @@ add_executable(psp2i
     host/modelx.c
     host/extram.c
     host/crash_memory.c
+    host/linux_log.c
     host/savelist.c
     host/effect_limit.c
     host/small_text.c
@@ -609,9 +610,10 @@ endif()
 if(NOT WIN32 AND PSP2I_SDL3_TARGET)
     set(_inst ${CMAKE_CURRENT_SOURCE_DIR}/../installer)
     add_executable(plus1_setup ${_inst}/setup_linux.c ${_inst}/vcdiff.c ${_inst}/steam_shortcuts.c
-        host/discs.c host/voices_make.c host/menu_font.c)
+        host/discs.c host/voices_make.c host/menu_font.c host/ui.c host/icons.c host/key_bind.c host/pad_bind.c
+        third_party/mplus/mplus_rounded.c third_party/kenney/button_icons.c)
     target_include_directories(plus1_setup PRIVATE host ${_inst} ${PLUS1_VERSION_DIR})
-    target_link_libraries(plus1_setup PRIVATE ${PSP2I_SDL3_TARGET} Threads::Threads)
+    target_link_libraries(plus1_setup PRIVATE ${PSP2I_SDL3_TARGET} Threads::Threads m)
     set_target_properties(plus1_setup PROPERTIES OUTPUT_NAME InfinityPlus1-Setup BUILD_RPATH "\$ORIGIN" INSTALL_RPATH "\$ORIGIN")
     add_executable(test_steam_shortcuts ${_inst}/tests/test_steam_shortcuts.c ${_inst}/steam_shortcuts.c)
     target_include_directories(test_steam_shortcuts PRIVATE ${_inst})

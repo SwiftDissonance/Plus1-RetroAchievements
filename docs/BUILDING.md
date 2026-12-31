@@ -43,7 +43,7 @@ The release's name, shown in the logs and the setups, is the one line of `VERSIO
 
 **The setups carry no game code.** They hold our own code, already compiled, and the Zig compiler. On the player's PC they read the EBOOT from the player's disc and build the game from it.
 
-**Without an EBOOT:** `build_setup_exe.bat nogame` makes the same setup. The number it checks the player's disc with comes from `installer\code_hash.txt`. GitHub builds it this way for every push to `main` (`.github/workflows/setup.yml`), and **Actions > Setup > Run workflow** on GitHub also makes a draft release with it, named after `VERSION`.
+**Without an EBOOT:** `build_setup_exe.bat nogame` makes the same setup, and `build_linux_setup.sh nogame` the Linux one. The number it checks the player's disc with comes from `installer\code_hash.txt`. GitHub builds both this way for every push to `main` (`.github/workflows/setup.yml`), and **Actions > Setup > Run workflow** on GitHub also makes a draft release with it, named after `VERSION`.
 
 **The server** can be built on its own, and needs nothing from the game:
 
@@ -72,7 +72,7 @@ Visual Studio isn't in the kit. For a PC without internet, make an offline insta
 
 ## Linux
 
-Tried on Ubuntu 24.04 in WSL. You need cmake, ninja, xz and a C/C++ compiler, and the X11, OpenGL, udev and sound (PulseAudio, PipeWire or ALSA) development packages for SDL3.
+Tried on Ubuntu 24.04 in WSL. You need cmake, ninja, xz and a C/C++ compiler, and the X11, Wayland, OpenGL, udev and sound (PulseAudio, PipeWire or ALSA) development packages for SDL3. On Ubuntu, `tools/linux_build_deps.sh` installs all of it.
 
 **A Linux build never downloads anything.** Fill the [offline kit](#building-without-internet) first with `cmake -P port/cmake/Deps.cmake`. If a file is missing, the build stops and says which. (`PSP2I_ALLOW_DOWNLOAD=ON` lets one build download.)
 
@@ -103,7 +103,7 @@ Run it with `./InfinityPlus1 --iso <disc image>`.
 - **The setup installs the players' build** (`-DPSP2I_PROD=ON`), as on Windows: it takes no command-line options, finds the disc next to itself, and has no TESTS page or test switches. On Linux nothing is copied to `prod/`, unless `PSP2I_PROD_DIR` names a folder.
 - **To run on older systems** (glibc 2.28 and newer), build with Zig, as the scripts above do: add `-DCMAKE_TOOLCHAIN_FILE=port/cmake/zig-linux-toolchain.cmake` to the last configure. `PSP2I_GLIBC` picks another version.
 - **In WSL,** `GALLIUM_DRIVER=d3d12` makes OpenGL use the graphics card.
-- **Not on Linux yet:** the server window (use the web panel), Direct3D 11, the mouse camera, frame interpolation, the drawing thread (`ge_thread`), opening websites, and lowering the volume while other programs play sound.
+- **Not on Linux yet:** the server window (use the web panel), Direct3D 11, frame interpolation, the drawing thread (`ge_thread`), opening websites, and lowering the volume while other programs play sound.
 
 ## Line endings
 

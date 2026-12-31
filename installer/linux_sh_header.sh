@@ -14,6 +14,12 @@ echo "InfinityPlus1 setup: unpacking..."
 tail -c +PAYLOAD_AT_ "$SELF" | tar -xJ -C "$T"
 set +e
 # the discs are looked for next to this file (PLUS1_SETUP_DIR, when set, names another folder)
-PLUS1_SETUP_DIR="${PLUS1_SETUP_DIR:-$DIR}" "$T/InfinityPlus1-Setup" "$@"
+PLUS1_SETUP_DIR="${PLUS1_SETUP_DIR:-$DIR}" PLUS1_RELAUNCH="$T/relaunch" "$T/InfinityPlus1-Setup" "$@"
 r=$?
+if [ -f "$T/relaunch" ]; then     # "Play", or an update is done: the game, in this very process (Steam goes on counting it)
+    G=$(cat "$T/relaunch")
+    rm -rf "$T"
+    trap - EXIT INT TERM
+    cd "$(dirname "$G")" && exec "$G"
+fi
 exit $r

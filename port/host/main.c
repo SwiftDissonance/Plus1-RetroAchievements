@@ -142,6 +142,7 @@ void d3d11_textures_refresh(void);
 #include "modelx.h"
 #include "extram.h"
 #include "crash_memory.h"
+#include "linux_log.h"
 #include "savelist.h"  /* the draw list while the game saves: its own memory */
 #include "bubble_size.h"   /* smaller speech bubbles */
 #include "hud_size.h"      /* a smaller HUD */
@@ -1610,6 +1611,10 @@ static int gl_window_show(int cw, int ch) {
 }
 
 #ifndef _WIN32
+static void sdl_button(unsigned vk, int down, int x, int y) {   /* as winq_mouse: where it was, 14 bits each */
+    x = x < 0 ? 0 : x & 0x3FFF; y = y < 0 ? 0 : y & 0x3FFF;
+    game_msg(g_wnd, down ? WM_KEYDOWN : WM_KEYUP, (WPARAM)vk, (LPARAM)x | (LPARAM)y << 14);
+}
 static void sdl_key(unsigned msg, unsigned vk, int repeat) {   /* win_sdl.c: a key, as Windows' message */
     game_msg(g_wnd, msg, (WPARAM)vk, (repeat ? (LPARAM)1 << 30 : 0) | (msg == WM_SYSKEYDOWN ? (LPARAM)1 << 29 : 0));   /* bit 29: with Alt */
 }
@@ -2552,11 +2557,7 @@ static void fps_guard(void) {
     fprintf(stderr, "framerate: 120 fps is switched off (the game crashes at it): 60 now (saved)\n");
 }
 
-#ifdef _WIN32
 static int setup_prepare(const char *setup);
-#else
-static int setup_prepare(const char *setup) { (void)setup; return 0; }
-#endif
 static update_info g_update;
 static void update_from_menu(void) {
     if (g_menu.net_changed == MENU_UPD_AUTO) {
@@ -2913,6 +2914,17 @@ static void mouse_camera_step(void) {
     camera_mouse(on ? (int)dx : 0, on ? (int)dy : 0, last_us ? (double)(now - last_us) / 1e6 : 0.0);
     last_us = now;
 }
+#else
+static void mouse_camera_step(void) {
+    static uint64_t last_us;
+    const int want = g_menu.mouse_cam && !own_window_open() && !g_headless && keys_on();
+    win_sdl_mouse_hold(want);
+    const uint64_t now = psp_sched_now_us();
+    int dx, dy;
+    const int on = win_sdl_mouse_moved(&dx, &dy);
+    camera_mouse(on ? dx : 0, on ? dy : 0, last_us ? (double)(now - last_us) / 1e6 : 0.0);
+    last_us = now;
+}
 #endif
 
 static void update_camera_stick(uint64_t vb) {
@@ -2924,9 +2936,7 @@ static void update_camera_stick(uint64_t vb) {
         cursor_pad(cursor_pad_input(0, 128, 128, rx, ry));
 #endif
     }
-#ifdef _WIN32
     mouse_camera_step();
-#endif
     for (int i = 0; i < g_nrstick; i++)
         if (vb >= g_rstick[i].at && vb < g_rstick[i].at + g_rstick[i].len) { rx = g_rstick[i].x; ry = g_rstick[i].y; }
     if (g_rep_on) { rx = g_rep_rx; ry = g_rep_ry; }
@@ -3512,7 +3522,7 @@ static void on_vblank(void) {
             win_sdl_title(title);
         }
 #endif
-        win_sdl_on_mouse(menu_mouse);
+        win_sdl_on_mouse(menu_mouse, sdl_button);
         if (win_sdl_pump(sdl_key) && !g_close_at) {   /* the close button: as Windows' WM_CLOSE */
             g_close_at = psp_sched_now_us() ? psp_sched_now_us() : 1;
             audio_set_master(0.0f);
@@ -4396,6 +4406,27 @@ static int exists(const char *p) {
     return f != NULL;
 }
 
+#ifndef _WIN32
+/* The game again, or the downloaded setup, in this very process: Steam goes on counting it as the same game. The
+ * setup (linux_sh_header.sh, setup_linux.c --update) starts the game when it is done. */
+static char g_setup_file[1100];
+static char **g_argv;
+static int setup_prepare(const char *setup) {
+    snprintf(g_setup_file, sizeof g_setup_file, "%s", setup);
+    return 1;
+}
+static void setup_start(void) {
+    char dir[1100];
+    exe_dir(dir, sizeof dir);
+    execl("/bin/sh", "sh", g_setup_file, "--update", "--dir", dir, (char *)NULL);
+    gamelog_note("[update] the setup did not start: %s", strerror(errno));
+}
+static void restart_self(void) {
+    execv("/proc/self/exe", g_argv);
+    gamelog_note("exit: the game did not start again: %s", strerror(errno));
+}
+#endif
+
 static const char BOOT_PATH[] = "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN";
 
 static int boot_guest(const char *eboot, const char *iso, const char *root, const char *ms_dir,
@@ -4454,6 +4485,8 @@ static void dpi_aware(void) {
 int main(int argc, char **argv) {
 #ifdef _WIN32
     dpi_aware();
+#else
+    g_argv = argv;
 #endif
     char dir[512], root[600] = "", eboot[700] = "", ms_dir[600] = "";
     char iso[700] = "";
@@ -4483,6 +4516,11 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
     wait_for_restarted_parent();
     log_path(g_crash_path, sizeof g_crash_path, g_profile, "crash_log.txt");
+#else
+#  ifdef PSP2I_PROD
+    linux_console_log(g_profile);
+#  endif
+    linux_crash_log(g_profile);
 #endif
 #ifdef _WIN32
 
@@ -4716,6 +4754,9 @@ int main(int argc, char **argv) {
     }
     voices_init(dir, g_english_voices);                    /* english_voices\: the US release's English audio */
     if (res_arg >= 0) res = res_arg;
+#ifndef _WIN32
+    const int no_res = res < 0;            /* the first start: nobody has chosen a window yet */
+#endif
     if (res < 0) res = RES_DEFAULT;
     if (res != RES_FULLSCREEN) g_last_windowed = res;
 
@@ -4760,6 +4801,10 @@ int main(int argc, char **argv) {
     if (g_renderer == REN_D3D11) g_d3d_scale = d3d11_render_scale();
 #else   /* Linux: OpenGL in an SDL window (win_sdl.c); the renderer stays on this thread for now */
     if (!g_headless && g_renderer == REN_GL) {
+        {
+            int w = 0, h = 0;
+            if (no_res && menu_res_size(res, &w, &h) && win_sdl_small_screen(w, h)) { res = g_res_saved = RES_FULLSCREEN; display_save(res); }
+        }
         window_apply_res(res);
         g_wnd = win_sdl_window();
         g_gl_window = gl_platform_attach(g_wnd) == 0;
@@ -4890,6 +4935,11 @@ int main(int argc, char **argv) {
     g_menu.test_logic = g_test_logic;
 #ifdef PSP2I_PROD
     menu_hide(&g_menu, MENU_TESTS);
+#ifndef _WIN32                              /* what only Windows has */
+    menu_hide(&g_menu, MENU_RENDERER);
+    menu_hide(&g_menu, MENU_ATTENUATION);
+    menu_hide(&g_menu, MENU_INTERP);
+#endif
     g_test_ticks = g_test_logic = 0;
 #endif
     framerate_set_tests(g_test_ticks, g_test_logic);
@@ -5034,6 +5084,10 @@ int main(int argc, char **argv) {
     if (g_restart == 2) setup_start();
     else if (g_restart) restart_self();
     if (g_close_at || g_quit_at) TerminateProcess(GetCurrentProcess(), (UINT)rc);
+#else
+    fflush(NULL);
+    if (g_restart == 2) setup_start();
+    else if (g_restart) restart_self();
 #endif
     return rc;
 }

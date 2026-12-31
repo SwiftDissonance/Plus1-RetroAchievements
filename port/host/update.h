@@ -25,7 +25,7 @@ typedef struct {
     char why[120];                /* UP_FAILED */
 } update_info;
 
-/* dir: the install folder. version: this build's (VERSION). fetch NULL: this system's own (Windows only so far).
+/* dir: the install folder. version: this build's (VERSION). fetch NULL: this system's own (Windows' WinHTTP; Linux: libcurl, where it is installed).
  * A build whose version names no release of this fork ("-RA<number>") stays UP_OFF. */
 void update_init(const char *dir, const char *version, update_fetch fetch, void (*log)(const char *fmt, ...));
 /* To try an update without a newer release: this very version, once it is published, counts as a newer one. An older
@@ -41,6 +41,7 @@ void update_shutdown(void);
 
 /* For the tests. */
 update_fetch update_system_fetch(void);          /* this system's own, or NULL */
+extern const char *const update_setup_name;       /* the release's file for this system */
 int  update_number(const char *version);          /* "Plus2-RA12" -> 12; 0: none */
 typedef struct { char tag[24], url[300], notes[UPDATE_NOTES]; uint8_t sha[32]; uint64_t size; } update_release;
 int  update_parse(const char *json, update_release *out);   /* GitHub's answer; 0: not one to use */

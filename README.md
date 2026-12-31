@@ -187,7 +187,7 @@ To use a font of your own instead, put its `.ttf`, `.otf` or `.ttc` file in the 
 ## Linux and Steam Deck
 
 > [!NOTE]
-> The Linux and Steam Deck version is experimental. It has been tried on Ubuntu 24.04 in WSL, but not yet on a Steam Deck or a real Linux PC.
+> The Linux and Steam Deck version is experimental. It has been tried on Ubuntu 24.04, but not yet on a Steam Deck or a real Linux PC. If something goes wrong, `logs/console_log.txt` and `logs/crash_log.txt` in the game's folder help to find out why.
 
 You need a 64-bit Linux with glibc 2.28 or newer, which includes the Steam Deck. Everything else is as in [Requirements](#requirements).
 
@@ -199,7 +199,7 @@ sh InfinityPlus1-Setup-linux.sh
 
 It asks for the same things as the Windows setup, and builds the game from your disc without downloading anything. It adds the game to your applications menu, and to the desktop and Steam if you want. **Close Steam first** if you tick that one. On a Steam Deck, run the setup in Desktop Mode with the charger plugged in.
 
-> **What is different on Linux:** the game uses OpenGL only, and there is no mouse camera and no server window. To host a server, use the console server in the `server` folder, with its [web panel](docs/server-admin.md#web-panel). Splitscreen has no start script yet.
+> **What is different on Linux:** the game uses OpenGL only, and there is no server window. If the picture looks coarse, raise **F1 > GRAPHICS > RENDER SCALE**. On a screen smaller than 1920x1080, such as the Steam Deck's, the game starts in fullscreen. To host a server, use the console server in the `server` folder, with its [web panel](docs/server-admin.md#web-panel). Splitscreen has no start script yet.
 
 ## About
 

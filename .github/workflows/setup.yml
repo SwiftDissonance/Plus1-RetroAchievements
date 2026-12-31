@@ -1,5 +1,5 @@
-# Builds InfinityPlus1_Setup.exe without any game file (build_setup_exe.bat nogame).
-# Every push to main: the setup as an artifact of the run. Started by hand (Actions > Setup > Run workflow): also a
+# Builds the setups without any game file: Windows (build_setup_exe.bat nogame) and Linux (build_linux_setup.sh nogame).
+# Every push to main: both as artifacts of the run. Started by hand (Actions > Setup > Run workflow): also a
 # draft release named after VERSION, to try and then publish by hand; publishing makes its tag.
 name: Setup
 
@@ -95,9 +95,68 @@ jobs:
           retention-days: 14
           compression-level: 0
 
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      OUT: ${{ github.workspace }}/build/linux-setup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: deps
+          key: deps-linux-${{ hashFiles('port/cmake/Deps.cmake') }}
+
+      - name: Build tools and SDL3's headers
+        run: bash tools/linux_build_deps.sh
+
+      - name: The offline kit
+        run: cmake -P port/cmake/Deps.cmake
+
+      - name: Build the setup
+        run: PLUS1_SETUP_OUT="$OUT" bash build_linux_setup.sh nogame
+
+      # SDL3 leaves out what it finds no headers for, and says nothing: the window, the sound and the controllers need these
+      - name: SDL3 has every driver
+        run: |
+          f=$(find "$OUT/port/_deps/sdl3-build" -name SDL_build_config.h | head -1)
+          for d in VIDEO_DRIVER_X11 VIDEO_DRIVER_WAYLAND AUDIO_DRIVER_PULSEAUDIO AUDIO_DRIVER_PIPEWIRE AUDIO_DRIVER_ALSA JOYSTICK_LINUX; do
+            grep -q "^#define SDL_$d 1" "$f" || { echo "::error::SDL3 was built without $d"; exit 1; }
+          done
+
+      - name: Tests
+        run: |
+          T="test_menu test_achievements test_saves_import test_update test_prompts test_crash_memory test_steam_shortcuts"
+          ninja -C "$OUT/port" $T
+          ctest --test-dir "$OUT/port" -R "^($(echo $T | tr ' ' '|'))$" --timeout 120 --output-on-failure
+
+      # only once a release has a Linux setup
+      - name: The updater against the real GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/latest.json"
+          if grep -q InfinityPlus1-Setup-linux.sh "$RUNNER_TEMP/latest.json"; then "$OUT/port/test_update" --live "$RUNNER_TEMP/latest.json"
+          else echo "the newest release has no Linux setup yet"; fi
+
+      - name: Checksum
+        run: |
+          echo "SHA-256, Linux: $(cut -c1-64 build/InfinityPlus1-Setup-linux.sh.sha256)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: InfinityPlus1-Setup-linux
+          path: |
+            build/InfinityPlus1-Setup-linux.sh
+            build/InfinityPlus1-Setup-linux.sh.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
   release:
     if: inputs.release
-    needs: build
+    needs: [build, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -108,11 +167,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: InfinityPlus1_Setup
+          pattern: InfinityPlus1*
+          merge-multiple: true
           path: out
       - name: Draft release
         run: |
-          (cd out && sha256sum -c InfinityPlus1_Setup.exe.sha256)
+          (cd out && sha256sum -c InfinityPlus1_Setup.exe.sha256 InfinityPlus1-Setup-linux.sh.sha256)
           v=$(tr -d '[:space:]' < VERSION)
           gh release create "$v" --draft --target "$GITHUB_SHA" --title "$v" --notes-file .github/release_notes.md --generate-notes \
-            out/InfinityPlus1_Setup.exe out/InfinityPlus1_Setup.exe.sha256
+            out/InfinityPlus1_Setup.exe out/InfinityPlus1_Setup.exe.sha256 \
+            out/InfinityPlus1-Setup-linux.sh out/InfinityPlus1-Setup-linux.sh.sha256

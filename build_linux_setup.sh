@@ -3,6 +3,8 @@
 # (the Windows setup is build_setup_exe.bat).
 #
 #   bash build_linux_setup.sh                       (on Linux, or: wsl -d Ubuntu-24.04 -- bash build_linux_setup.sh)
+#   bash build_linux_setup.sh nogame                the same setup without an EBOOT, as GitHub builds it: the hash comes
+#                                                   from installer/code_hash.txt, port/nogame/gen stands in for the game's code
 #
 # One self-extracting file: installer/linux_sh_header.sh, then a tar.xz of
 #   InfinityPlus1-Setup, libSDL3.so.0     the setup window (installer/setup_linux.c), built with Zig
@@ -22,23 +24,29 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT="${PLUS1_SETUP_OUT:-$ROOT/build/linux-setup}"
 export PSP2I_DEPS="${PSP2I_DEPS:-$ROOT/deps}"
 EBOOT="${PSP2I_EBOOT:-$ROOT/FinalBuild/EBOOT.BIN}"
-ZIGTAR=$(ls "$PSP2I_DEPS"/zig-x86_64-linux-*.tar.xz 2>/dev/null | head -1)
-[ -f "$EBOOT" ] || { echo "no EBOOT: set PSP2I_EBOOT" >&2; exit 1; }
+ZIGTAR=$(ls "$PSP2I_DEPS"/zig-x86_64-linux-*.tar.xz 2>/dev/null | head -1 || true)
+NOGAME=0
+case "${1:-}" in nogame) NOGAME=1 ;; "") ;; *) echo "unknown option $1" >&2; exit 2 ;; esac
+[ "$NOGAME" = 1 ] || [ -f "$EBOOT" ] || { echo "no EBOOT: set PSP2I_EBOOT, or: build_linux_setup.sh nogame" >&2; exit 1; }
 [ -n "$ZIGTAR" ] || { echo "no zig-x86_64-linux-*.tar.xz in $PSP2I_DEPS (the offline kit; cmake -P port/cmake/Deps.cmake fills it)" >&2; exit 1; }
 for t in cmake ninja tar xz sha256sum; do command -v "$t" >/dev/null || { echo "missing: $t" >&2; exit 1; }; done
 TOOLCHAIN="$ROOT/port/cmake/zig-linux-toolchain.cmake"
 mkdir -p "$OUT"
 t0=$SECONDS
 
+GEN="$ROOT/port/nogame/gen"
+if [ "$NOGAME" = 0 ]; then
 echo "== 1/5 The game code, only to configure the build (never packed)"
 cmake -S "$ROOT/psprecomp" -B "$OUT/psprecomp" -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null
 ninja -C "$OUT/psprecomp" allegrexrecomp >/dev/null
 mkdir -p "$OUT/gen"
 (cd "$ROOT/port" && "$OUT/psprecomp/tools/allegrexrecomp/allegrexrecomp" emit "$EBOOT" "$OUT/gen" recomp --hooks hooks.txt --fixes fixes.txt \
     --switches switches.txt --fps30 fps30.txt --siteload siteload.txt --hook-all --parts 12 >/dev/null)
+GEN="$OUT/gen"
+fi
 
 echo "== 2/5 The kit and the setup window, with Zig for glibc 2.28"
-cmake -S "$ROOT/port" -B "$OUT/port" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DPSP2I_GEN_DIR="$OUT/gen" \
+cmake -S "$ROOT/port" -B "$OUT/port" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" -DPSP2I_GEN_DIR="$GEN" \
     -DPSP2I_PROD=ON -DPSP2I_PROD_DIR= >/dev/null   # the players' build, as build_setup_exe.bat; nothing is copied into prod/ (the Windows setup packs it)
 ninja -C "$OUT/port" psp2i_kit plus1_setup test_steam_shortcuts >/dev/null
 "$OUT/port/test_steam_shortcuts" | tail -1
@@ -68,7 +76,8 @@ install -m 755 "$OUT/server/infinityplus1-server" "$OUT/server/infinityplus1-gam
 strip "$S/payload/files/server/infinityplus1-server" "$S/payload/files/server/infinityplus1-gamedata" 2>/dev/null || true
 install -m 644 "$ROOT/asset/icon_source.png" "$S/payload/files/icon.png"
 {
-    "$S/InfinityPlus1-Setup" --code-hash "$EBOOT"
+    if [ "$NOGAME" = 0 ]; then "$S/InfinityPlus1-Setup" --code-hash "$EBOOT"
+    else printf 'code_lo=0x08804040\ncode_hi=0x08DFC170\ncode_hash=%s\n' "$(head -1 "$ROOT/installer/code_hash.txt" | tr -d '[:space:]')"; fi
     # the kit's own hash: a new kit means a rebuild on update (the setup compares this line, docs: setup_linux.c build_game)
     kithash=$(cd "$S/payload/kit" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-8)
     echo "built=$(date -u +%Y-%m-%d) $(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo dev) kit $kithash"

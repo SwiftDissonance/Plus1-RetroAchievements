@@ -88,10 +88,25 @@ static void start(const char *version) {
     g_status = 200;
 }
 
-/* --live: the real GitHub through this system's own requests (Windows; the Setup workflow runs it). As a version
- * before the newest release it also downloads that release's setup and checks it. */
+/* --live <GitHub's answer in a file>: the real GitHub through this system's own requests (Windows; the Setup
+ * workflow runs it). As a version before the newest release it also downloads that release's setup and checks it. A build
+ * machine is often over GitHub's limit for questions (403, 429): then the answer comes from the file. */
+static const char *g_answer;
+static int live_fetch(const char *url, const char *ua, update_sink sink, void *ud) {
+    const int status = update_system_fetch()(url, ua, sink, ud);
+    fprintf(stderr, "live: %s: %d\n", url, status);
+    if ((status != 403 && status != 429) || !strstr(url, "api.github.com") || !g_answer) return status;
+    static char json[400000];
+    FILE *f = fopen(g_answer, "rb");
+    const size_t n = f ? fread(json, 1, sizeof json, f) : 0;
+    if (f) fclose(f);
+    fprintf(stderr, "live: over the limit; the answer from the file (%u bytes)\n", (unsigned)n);
+    return n && sink(ud, json, n) ? 200 : -1;
+}
 static int live(void) {
-    update_init(".", "Plus2-RA1", NULL, NULL);
+    if (!update_system_fetch()) { fprintf(stderr, "live: no requests of its own on this system\n"); return 1; }
+    update_init(".", "Plus2-RA1", live_fetch, NULL);
+    update_as_old();
     update_check(0);
     for (int step = 0; step < 2; step++) {
         do { nap(); update_step(&I); } while (I.state == UP_CHECKING || I.state == UP_LOADING);
@@ -99,14 +114,14 @@ static int live(void) {
         if (I.state != UP_FOUND) break;
         update_download();
     }
-    const int ok = I.state == UP_LATEST || (I.state == UP_READY && update_ready());
+    const int ok = I.state == UP_READY && update_ready();
     remove(EXE);
     fprintf(stderr, "live: %s\n", ok ? "ok" : "FAILED");
     return !ok;
 }
 
 int main(int argc, char **argv) {
-    if (argc > 1 && !strcmp(argv[1], "--live")) return live();
+    if (argc > 1 && !strcmp(argv[1], "--live")) { g_answer = argc > 2 ? argv[2] : NULL; return live(); }
     uint8_t sha[32];
     for (int i = 0; i < SIZE; i++) g_setup[i] = (uint8_t)(i * 7 + i / 251);
     po_sha256_once(g_setup, SIZE, sha);

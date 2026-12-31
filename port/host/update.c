@@ -163,7 +163,15 @@ static void check(void) {
     b.p[b.n] = '\0';
     const int ok = status == 200 && update_parse(b.p, &r);
     free(b.p);
-    if (!ok) { failed(status <= 0 ? "GitHub could not be reached. Check the internet connection." : status == 200 ? "The newest release has no setup this game can use." : "GitHub did not answer as expected. Try again later.", UP_CHECKING); return; }
+    if (!ok) {
+        char why[120];
+        if (status <= 0) snprintf(why, sizeof why, "GitHub could not be reached. Check the internet connection.");
+        else if (status == 200) snprintf(why, sizeof why, "The newest release has no setup this game can use.");
+        else if (status == 403 || status == 429) snprintf(why, sizeof why, "GitHub was asked too often from this connection. Try again in an hour.");
+        else snprintf(why, sizeof why, "GitHub did not answer as expected (%d). Try again later.", status);
+        failed(why, UP_CHECKING);
+        return;
+    }
     LOCK();
     U.rel = r;
     snprintf(U.info.next, sizeof U.info.next, "%s", r.tag);
@@ -271,9 +279,7 @@ static int thread_start(void) {
 
 void update_init(const char *dir, const char *version, update_fetch fetch, void (*log)(const char *fmt, ...)) {
     memset(&U, 0, sizeof U);
-#ifdef _WIN32
-    if (!fetch) fetch = windows_fetch;
-#endif
+    if (!fetch) fetch = update_system_fetch();
     snprintf(U.dir, sizeof U.dir, "%s", dir);
     snprintf(U.ua, sizeof U.ua, "InfinityPlus1-RA/%s", version);
     snprintf(U.info.now, sizeof U.info.now, "%s", version);
@@ -284,6 +290,14 @@ void update_init(const char *dir, const char *version, update_fetch fetch, void 
 }
 
 void update_as_old(void) { LOCK(); U.as_old = 1; UNLOCK(); }
+
+update_fetch update_system_fetch(void) {
+#ifdef _WIN32
+    return windows_fetch;
+#else
+    return NULL;
+#endif
+}
 
 static void begin(int state, int wait_ms) {
     LOCK();

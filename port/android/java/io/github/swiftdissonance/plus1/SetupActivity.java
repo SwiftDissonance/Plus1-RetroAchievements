@@ -51,6 +51,7 @@ public class SetupActivity extends Activity {
     private ScrollView scroll;
     private Button buildButton, gameButton, discButton, play, saveOut, saveIn, logs;
     private ProgressBar bar;
+    private boolean ready;                            // both files are there, and fit
     private boolean busy, full;                       // full: this app can build the game file itself (BuildService)
     private BroadcastReceiver installer;
 
@@ -125,7 +126,7 @@ public class SetupActivity extends Activity {
         text(all, "∞+1", 30, WHITE, true);
         text(all, "Phantasy Star Portable 2 Infinity, with RetroAchievements  ·  " + version(), 13, DIM, false);
 
-        play = button(all, "Play", this::play);
+        play = button(all, "Play", this::next);
         play.setTextSize(20);
         play.getLayoutParams().width = ViewGroup.LayoutParams.MATCH_PARENT;
         note = text(all, "", 14, AMBER, false);
@@ -146,7 +147,7 @@ public class SetupActivity extends Activity {
         gameSays = text(p, "", 15, TEXT, false);
         gameSays.setPadding(0, dp(12), 0, 0);
         LinearLayout g = row(p);
-        if (full) buildButton = button(g, "Build the game", this::build);
+        if (full) buildButton = button(g, "Build again", this::build);
         gameButton = button(g, "", () -> pick(PICK_GAME));
         if (!full) discPart(p);
 
@@ -182,14 +183,16 @@ public class SetupActivity extends Activity {
         gameSays.setTextColor(g == null ? GREEN : g.isEmpty() ? TEXT : AMBER);
         gameButton.setText(full ? "Use one made on a PC" : g == null ? "Choose another" : "Choose the game file");
         if (full) {
-            buildButton.setText(building ? "Stop" : g == null ? "Build again" : "Build the game");
-            buildButton.setEnabled(building || (!busy && haveDisc));
+            buildButton.setVisibility(g == null && !building ? View.VISIBLE : View.GONE);       // else it is the big one
+            buildButton.setEnabled(!busy && haveDisc);
         }
         discSays.setText(haveDisc ? "✓  Disc image (" + size(disc().length()) + ")" : full ? "1.  Your English disc image (.iso)" : "2.  The disc image: the .iso in the game's folder on your PC");
         discSays.setTextColor(haveDisc ? GREEN : TEXT);
         discButton.setText(haveDisc ? "Choose another" : "Choose the disc image");
         boolean busy = this.busy || building;
-        play.setEnabled(!busy && g == null && haveDisc);
+        ready = !busy && g == null && haveDisc;
+        play.setText(building ? "Stop building" : !full || (g == null && haveDisc) ? "Play" : haveDisc ? "Build the game" : "Choose your disc image");
+        play.setEnabled(ready || building || (full && !busy));
         File[] s = saves().listFiles();
         saveOut.setEnabled(!busy && s != null && s.length > 0);
         for (Button b : new Button[] { gameButton, discButton, saveIn, logs }) b.setEnabled(!busy);
@@ -240,7 +243,7 @@ public class SetupActivity extends Activity {
                     BuildService.over = false;
                     look();
                     say(BuildService.result == null ? "The game is built. Have fun!" : BuildService.result, BuildService.result == null ? GREEN : AMBER);
-                    if (play.isEnabled()) play.requestFocus();
+                    play.requestFocus();
                 }
             }
             watched = on;
@@ -250,9 +253,16 @@ public class SetupActivity extends Activity {
 
     // ---- playing
 
+    /** The big button: what comes next. */
+    private void next() {
+        look();
+        if (BuildService.running || (full && !busy && !ready && disc().exists())) build();
+        else if (full && !busy && !ready) pick(PICK_DISC);
+        else play();
+    }
     private void play() {
         look();
-        if (!play.isEnabled()) return;
+        if (!ready) return;
         say("", AMBER);
         startActivity(new Intent(this, GameActivity.class));
     }

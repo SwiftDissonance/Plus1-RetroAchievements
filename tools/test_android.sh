@@ -101,7 +101,7 @@ press "Build the game"
 pieces() { [ "$(adb shell "ls $IN/build/obj 2>/dev/null | grep -c 'o$'" | tr -d '\r')" -ge 8 ]; }
 until_ok 90 "the first pieces" pieces
 shot building
-press "Stop"
+press "Stop building"
 halted() { adb shell "tail -1 $OUT/logs/build_log.txt" | grep -q "stopped"; }
 until_ok 20 "it stops" halted
 adb shell cat "$OUT/logs/build_log.txt"

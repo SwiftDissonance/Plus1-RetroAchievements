@@ -102,7 +102,7 @@ until_ok 120 "the build, from there on" built
 adb shell cat "$OUT/logs/build_log.txt"
 grep_to_do=$(adb shell "grep 'to do' $OUT/logs/build_log.txt")
 [[ "$grep_to_do" != *"98 to do"* ]] || fail "it did not go on from the finished pieces"
-until_ok 20 "it fits" text "✓  Game file"
+until_ok 20 "it fits" text 'text="Play"'
 shot built
 big
 until_ok 60 "the game's code runs" logged "starting module_start"

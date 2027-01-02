@@ -8,6 +8,7 @@
 # (sdkmanager gets them). The offline kit (deps/ or PSP2I_DEPS) has SDL3's source and the decoders'. No Gradle.
 # The signature: PLUS1_ANDROID_KEY, a file with a private key and its certificate (PEM, as docs/BUILDING.md makes one);
 # without it a key made on the spot, and the file is named -test: Android takes no update signed with another key.
+# PLUS1_ANDROID_STANDIN=1 makes the app for tools/test_android.sh instead: it takes that test's disc, not the game's.
 # Everything it writes is under build/ (PLUS1_ANDROID_OUT names another folder for the parts).
 #
 # MIT License (see LICENSE at the repository root).
@@ -15,6 +16,7 @@ set -euo pipefail
 NDK_V=28.2.13676358 TOOLS_V=35.0.1 API=35 MIN=28
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${PLUS1_ANDROID_OUT:-$ROOT/build/android}"
+[ "${PLUS1_ANDROID_STANDIN:-0}" = 0 ] || { OUT="$OUT-standin"; unset PLUS1_ANDROID_KEY; }
 export PSP2I_DEPS="${PSP2I_DEPS:-$ROOT/deps}"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 NDK="$SDK/ndk/$NDK_V" BT="$SDK/build-tools/$TOOLS_V" JAR="$SDK/platforms/android-$API/android.jar"
@@ -38,7 +40,7 @@ for abi in "${ABIS[@]}"; do
     B="$OUT/$abi"
     cmake -S "$ROOT/port" -B "$B" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
         -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-$MIN -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
-        -DPSP2I_PROD=ON -DPSP2I_PROD_DIR= -DPSP2I_GEN_DIR="$ROOT/port/nogame/gen" > "$B.configure.log" 2>&1 || { tail -30 "$B.configure.log"; exit 1; }
+        -DPSP2I_PROD=ON -DPSP2I_PROD_DIR= -DPSP2I_GEN_DIR="$ROOT/port/nogame/gen" -DPSP2I_STAND_IN="${PLUS1_ANDROID_STANDIN:-0}" > "$B.configure.log" 2>&1 || { tail -30 "$B.configure.log"; exit 1; }
     ninja -C "$B" psp2i > "$B.build.log" 2>&1 || { grep -E "error|undefined|FAILED" "$B.build.log" | head -40; exit 1; }
     mkdir -p "$P/lib/$abi"
     for n in libplus1.so libSDL3.so libpsp2i_atrac.so; do
@@ -74,6 +76,7 @@ if [ -z "$KEY" ]; then
     [ -f "$KEY" ] || openssl req -x509 -newkey rsa:3072 -nodes -days 10000 -subj "/CN=InfinityPlus1 test" -keyout "$KEY" -out "$KEY.crt" 2>/dev/null
     [ ! -f "$KEY.crt" ] || { cat "$KEY.crt" >> "$KEY"; rm "$KEY.crt"; }
 fi
+[ "${PLUS1_ANDROID_STANDIN:-0}" = 0 ] || NAME=InfinityPlus1-Android-standin.apk
 umask 077
 openssl pkcs8 -topk8 -nocrypt -outform DER -in "$KEY" -out "$OUT/key.pk8"
 openssl x509 -in "$KEY" -out "$OUT/key.crt"

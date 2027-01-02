@@ -213,6 +213,74 @@ jobs:
           retention-days: 14
           compression-level: 0
 
+  # The app in an emulator, on a stand-in for the game. A release does not wait for it: look at it before publishing one
+  android-test:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: deps
+          key: deps-linux-${{ hashFiles('port/cmake/Deps.cmake') }}
+
+      - name: NDK, build tools, ninja, emulator
+        run: |
+          v() { sed -n "s/.*\b$1=\([0-9.]*\).*/\1/p" tools/build_android.sh | head -1; }
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$(v NDK_V)" "build-tools;$(v TOOLS_V)" "platforms;android-$(v API)" \
+            platform-tools emulator "system-images;android-35;default;x86_64" > /dev/null
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          sudo apt-get install -y ninja-build zip > /dev/null
+          sudo chmod 666 /dev/kvm
+
+      - name: The offline kit
+        run: cmake -P port/cmake/Deps.cmake
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: InfinityPlus1-Setup-linux
+          path: setup
+
+      - name: Start the emulator
+        run: |
+          d=$HOME/.android/avd; mkdir -p "$d/t.avd"
+          printf '%s\n' "path=$d/t.avd" target=android-35 > "$d/t.ini"
+          printf '%s\n' AvdId=t abi.type=x86_64 hw.cpu.arch=x86_64 hw.cpu.ncore=4 hw.ramSize=4096 hw.lcd.width=1600 hw.lcd.height=720 \
+            hw.lcd.density=280 hw.keyboard=yes hw.gpu.enabled=yes hw.gpu.mode=swiftshader_indirect tag.id=default disk.dataPartition.size=4G \
+            image.sysdir.1=system-images/android-35/default/x86_64/ > "$d/t.avd/config.ini"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+
+      - name: The setup's kit and Zig
+        run: |
+          f=setup/InfinityPlus1-Setup-linux.sh
+          n=$(grep -a -m1 -o 'tail -c +[0-9]*' $f | sed 's,.*+0*,,')
+          mkdir unpacked && tail -c +$n $f | tar -xJ -C unpacked
+          mkdir zig && tar -xf unpacked/payload/zig-*.tar.xz -C zig
+          echo "KIT=$PWD/unpacked/payload/kit" >> "$GITHUB_ENV"
+          echo "ZIG=$(find "$PWD/zig" -name zig -type f -perm -u+x | head -1)" >> "$GITHUB_ENV"
+
+      - name: Wait for Android
+        run: |
+          timeout 400 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+
+      - name: Test
+        run: bash tools/test_android.sh "$KIT" "$ZIG"
+
+      - name: Pictures in the log (for now)
+        if: always()
+        run: |
+          sudo apt-get install -y imagemagick > /dev/null
+          for f in build/android-test/*.png; do convert "$f" -resize 800x -quality 45 o.jpg; echo "PIC $(basename "$f") $(base64 -w0 o.jpg)"; done
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: android-test-pictures
+          path: build/android-test/*.png
+          retention-days: 7
+
   release:
     if: inputs.release
     needs: [build, linux, android]

@@ -21,7 +21,11 @@
 
 #define CODE_LO   0x08804040u                       /* as prod.c */
 #define CODE_HI   0x08DFC170u
+#ifndef PSP2I_STAND_IN
 #define CODE_HASH 0xE94D5451B49E4AB4ull
+#else
+#define CODE_HASH 0xC6EEE9BE43E76AE5ull              /* tools/test_android.py's disc: nothing but zeros */
+#endif
 #define NATIVE    "io/github/swiftdissonance/plus1/Native"
 
 static char g_dir[600] = ".", g_game[700], g_disc[700];

@@ -62,6 +62,8 @@ int  ui_buttons_kind(void);
 /* A button's picture, else its name in a cap: `in` is a controller's input (PADI_*), or with IC_KEYS a virtual key. Returns its width. */
 float ui_button(const ui *u, float x, float y, int kind, int in);
 float ui_button_width(int kind, int in);
+/* An icon (icons.h) as wide as size, around cx, cy; alpha 0..1; tint 0: its own colours. */
+void ui_icon(const ui *u, float cx, float cy, float size, int icon, float alpha, uint32_t tint);
 
 /* An achievement's sign, r to each side: a cup (unlocked) or a lock. */
 void ui_badge(const ui *u, float cx, float cy, float r, int got);

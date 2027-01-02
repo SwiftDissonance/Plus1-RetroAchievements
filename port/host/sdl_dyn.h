@@ -22,7 +22,11 @@ typedef void (*FARPROC)(void);
 #  ifndef MAX_PATH
 #    define MAX_PATH 4096
 #  endif
-#  define SDL_DYN_NAME "libSDL3.so.0"
+#  ifdef __ANDROID__
+#    define SDL_DYN_NAME "libSDL3.so"     /* the app's, loaded before us */
+#  else
+#    define SDL_DYN_NAME "libSDL3.so.0"
+#  endif
 static inline FARPROC sdl_dyn_sym(HMODULE h, const char *name) {
     FARPROC f;
     void *p = dlsym(h, name);

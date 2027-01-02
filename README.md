@@ -14,6 +14,7 @@ This was vibe-coded with love and care. ♥
 ## Requirements
 
 - Windows 10 or 11, 64-bit; or 64-bit Linux, the Steam Deck included (see [Linux and Steam Deck](#linux-and-steam-deck)).
+- To play on an Android phone or tablet as well: one of those PCs to prepare it (see [Android](#android)).
 - Your own disc image of *Phantasy Star Portable 2 Infinity* (NPJH-50332): already English-patched, or untranslated plus the English patch file (`.xdelta`).
 - Free space for your disc images plus about 1.5 GB, and at least 1.5 GB of free memory (3 GB on Linux) while the game is built. That takes about 3 minutes on a 12-core PC with 16 GB of memory, longer on a smaller one.
 - Optional: your own disc image of the US *Phantasy Star Portable 2* (ULUS-10529), for the English voices.
@@ -31,10 +32,11 @@ Get the setup from the [releases page](https://github.com/SwiftDissonance/plus1-
 
 Each box is checked as you fill it in, and tells you if something is wrong. Click **Install**, and the setup builds the game from your own disc. If you gave it the US disc, it adds the English voices too.
 
-There are three checkboxes, all ticked to begin with:
+There are four checkboxes, the first three ticked to begin with:
 
 - **Two desktop shortcuts:** one for the game, one for the server window.
 - **Keep the build tools:** makes later updates faster, but takes about 750 MB. Untick it to save the space; updates still work.
+- **Also make the game file for the Android app:** only if you want to play on a phone too. See [Android](#android).
 
 The setup downloads nothing, and nothing outside the install folder changes except the shortcuts.
 
@@ -187,7 +189,7 @@ To use a font of your own instead, put its `.ttf`, `.otf` or `.ttc` file in the 
 ## Linux and Steam Deck
 
 > [!NOTE]
-> The Linux and Steam Deck version is experimental. It has been tried on Ubuntu 24.04, but not yet on a Steam Deck or a real Linux PC. If something goes wrong, `logs/console_log.txt` and `logs/crash_log.txt` in the game's folder help to find out why.
+> The Linux and Steam Deck version is experimental. It has been tried on few PCs, and not yet on a Steam Deck. If something goes wrong, `logs/console_log.txt` and `logs/crash_log.txt` in the game's folder help to find out why.
 
 You need a 64-bit Linux with glibc 2.28 or newer, which includes the Steam Deck. Everything else is as in [Requirements](#requirements).
 
@@ -200,6 +202,27 @@ sh InfinityPlus1-Setup-linux.sh
 It asks for the same things as the Windows setup, and builds the game from your disc without downloading anything. It adds the game to your applications menu, and to the desktop and Steam if you want. **Close Steam first** if you tick that one. On a Steam Deck, run the setup in Desktop Mode with the charger plugged in.
 
 > **What is different on Linux:** the game uses OpenGL only, and there is no server window. If the picture looks coarse, raise **F1 > GRAPHICS > RENDER SCALE**. On a screen smaller than 1920x1080, such as the Steam Deck's, the game starts in fullscreen. To host a server, use the console server in the `server` folder, with its [web panel](docs/server-admin.md#web-panel). Splitscreen has no start script yet.
+
+## Android
+
+> [!NOTE]
+> The Android version is new and experimental. How fast it runs depends on the phone.
+
+You need a 64-bit phone or tablet with Android 9 or newer, free space for twice the size of your disc image, and a PC with the Windows or Linux setup. The app itself has nothing of the game in it: your PC makes the missing part from your own disc.
+
+1. **On your PC,** run the setup of the same version, in your install folder if you have the game already. Tick **Also make the game file for the Android app**.
+2. **Copy two files** from the install folder to your phone, by USB cable for example: `InfinityPlus1-Android.plus1` and the disc image (the `.iso`; the setup names it at the end).
+3. **On your phone,** download `InfinityPlus1-Android.apk` from the [releases page](https://github.com/SwiftDissonance/plus1-retroachievements/releases) and open it. Android asks whether your browser or file manager may install apps: allow it.
+4. **Open the app** and choose the two files. It copies them in, so you can delete yours afterwards. Then tap **Play**.
+
+The game shows buttons on the screen, and hides them when you use a controller. Swipe on the free right half to turn the camera. **MENU** at the top, or your phone's Back button, opens the settings. If the game is slow, lower **Render scale** under **Graphics**.
+
+- **Your save:** the app's first screen can export it as a `.zip`, or import one. On the PC, unpack the zip and put its `NPJH50332` folder next to the game: it is taken in if it is the newer one. The other way, zip the `NPJH50332` folder from the PC's `GameData/ms/PSP/SAVEDATA` and import it on the phone. The app keeps a copy of the save it replaces.
+- **Updating:** the app finds new versions as the PC one does, and Android asks before it installs one. Most updates work with the game file you have. When one does not, the app says so: update your PC too, and copy the new `InfinityPlus1-Android.plus1`.
+- **Removing:** uninstalling the app also deletes its save. Export it first.
+- **If something goes wrong,** the first screen has **Save the logs**.
+
+> **What is different on Android:** there is no server and no splitscreen. HD texture packs need a lot of memory and go into the app's folder, `Android/data/io.github.swiftdissonance.plus1/files/GameData/ms/PSP/TEXTURES/NPJH50332`, from a PC by USB.
 
 ## About
 

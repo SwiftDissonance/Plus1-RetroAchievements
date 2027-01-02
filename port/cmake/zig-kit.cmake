@@ -7,6 +7,8 @@
 #   include/psprecomp/           the headers the generated code includes
 #   inputs/                      the recompiler's inputs (hooks.txt, fixes.txt, ...)
 #   link.rsp                     the link recipe (paths relative to the kit folder)
+#   android/                     for the phone's game file (with -DZIG=): its id (GameAbi.cmake), and lib*.so that only
+#                                name the libraries it takes its functions from on the phone
 #   build_game.ps1               emit, compile the parts in parallel, link (Windows PowerShell, no Python)
 # Run by the psp2i_kit target (port/CMakeLists.txt): cmake -DBIN= -DSRC= -DAR= -DKIT= -DLIBS= -DRECOMP= -P zig-kit.cmake
 # LIBS: the static libraries, separated by "|". No file made from the game goes in: gen/ objects are left out.
@@ -85,6 +87,22 @@ file(COPY "${SRC}/../psprecomp/include/psprecomp" DESTINATION "${KIT}/include")
 foreach(f hooks.txt fixes.txt switches.txt fps30.txt siteload.txt)
     file(COPY_FILE "${SRC}/${f}" "${KIT}/inputs/${f}")
 endforeach()
+if(ZIG)
+    include("${CMAKE_CURRENT_LIST_DIR}/GameAbi.cmake")
+    psp2i_game_abi(abi "${SRC}")
+    file(MAKE_DIRECTORY "${KIT}/android")
+    file(WRITE "${KIT}/android/abi.txt" "${abi}")
+    file(WRITE "${BIN}/plus1_stub.c" "void plus1_stub(void) {}\n")
+    set(ENV{ZIG_GLOBAL_CACHE_DIR} "${BIN}/stubcache")
+    set(ENV{ZIG_LOCAL_CACHE_DIR} "${BIN}/stubcache")
+    foreach(n plus1 c m)
+        execute_process(COMMAND "${ZIG}" cc -target aarch64-linux-musl -nostdlib -shared -s "-Wl,-soname,lib${n}.so"
+                                "${BIN}/plus1_stub.c" -o "${KIT}/android/lib${n}.so" RESULT_VARIABLE rc)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "zig-kit.cmake: android/lib${n}.so failed (${rc})")
+        endif()
+    endforeach()
+endif()
 if(LINUX)
     file(COPY_FILE "${SRC}/cmake/zig-kit-build_game.sh" "${KIT}/build_game.sh")
     file(CHMOD "${KIT}/build_game.sh" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)

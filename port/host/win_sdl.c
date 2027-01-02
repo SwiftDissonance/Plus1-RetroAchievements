@@ -10,6 +10,7 @@
 #ifndef _WIN32
 
 #include "win_sdl.h"
+#include "touch.h"
 #include "menu.h"
 #include "gl_ge.h"
 #include "gl_load.h"
@@ -58,6 +59,7 @@ typedef union { uint32_t type; uint8_t pad[128]; } SDL_Event;   /* SDL_Event is 
 #define SDL_EVENT_MOUSE_BUTTON_DOWN    0x401
 #define SDL_EVENT_MOUSE_BUTTON_UP      0x402
 #define SDL_EVENT_MOUSE_WHEEL          0x403
+#define SDL_EVENT_FINGER_DOWN          0x700   /* then UP, MOTION, CANCELED. SDL_TouchFingerEvent: the finger (offset 24), x and y (32, 36) as parts of the window */
 /* SDL_MouseMotionEvent and SDL_MouseButtonEvent: x (offset 28) and y (32), floats in window units; the
  * button (24: 1 left, 2 middle, 3 right, 4 and 5 the side ones); a motion's way (36, 40). SDL_MouseWheelEvent: y (28), up is positive. */
 #define MOUSE_OFF_BUTTON 24
@@ -101,6 +103,7 @@ static struct {
     bool          (*PushEvent)(SDL_Event *);
     uint32_t      (*GetWindowID)(SDL_Window *);
     bool          (*SetWindowRelativeMouseMode)(SDL_Window *, bool);
+    bool          (*StopTextInput)(SDL_Window *);
     uint32_t      (*GetPrimaryDisplay)(void);
     bool          (*GetDisplayBounds)(uint32_t, int *);     /* an SDL_Rect: x, y, w, h */
 } V;
@@ -133,6 +136,7 @@ static int load(void) {
     GET(GetWindowFlags, "SDL_GetWindowFlags"); GET(PushEvent, "SDL_PushEvent"); GET(GetWindowID, "SDL_GetWindowID");
 #undef GET
     *(FARPROC *)&V.SetWindowRelativeMouseMode = GetProcAddress(g_dll, "SDL_SetWindowRelativeMouseMode");
+    *(FARPROC *)&V.StopTextInput = GetProcAddress(g_dll, "SDL_StopTextInput");
     *(FARPROC *)&V.GetPrimaryDisplay = GetProcAddress(g_dll, "SDL_GetPrimaryDisplay");
     *(FARPROC *)&V.GetDisplayBounds = GetProcAddress(g_dll, "SDL_GetDisplayBounds");
     return 0;
@@ -147,15 +151,30 @@ static void *get_proc(const char *name) {
 
 int gl_platform_init(void) {
     if (load() != 0) return -1;
+#ifdef __ANDROID__
+    V.SetHint("SDL_TOUCH_MOUSE_EVENTS", "0");         /* fingers are fingers (touch.h) */
+    V.SetHint("SDL_ANDROID_TRAP_BACK_BUTTON", "1");   /* a key: the menu */
+    V.SetHint("SDL_ORIENTATIONS", "LandscapeLeft LandscapeRight");
+#endif
     if (!V.InitSubSystem(SDL_INIT_VIDEO)) { fprintf(stderr, "window: SDL video: %s\n", V.GetError()); return -1; }
+#ifdef PSP2I_GLES
+    V.GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    V.GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    V.GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, 0x0004 /* ES */);
+#else
     V.GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     V.GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     V.GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#endif
     V.GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+#ifdef __ANDROID__
+    g_win = V.CreateWindow(WIN_SDL_TITLE, 960, 544, SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN);
+#else
     g_win = V.CreateWindow(WIN_SDL_TITLE, 960, 544, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE);
+#endif
     if (!g_win) { fprintf(stderr, "window: %s\n", V.GetError()); return -1; }
     g_ctx = V.GL_CreateContext(g_win);
-    if (!g_ctx || !V.GL_MakeCurrent(g_win, g_ctx)) { fprintf(stderr, "gl: no OpenGL 3.3 core context: %s\n", V.GetError()); return -1; }
+    if (!g_ctx || !V.GL_MakeCurrent(g_win, g_ctx)) { fprintf(stderr, "gl: no OpenGL context: %s\n", V.GetError()); return -1; }
     const int missing = gl_load(get_proc);
     if (missing) { fprintf(stderr, "gl: %d entry points missing\n", missing); return -1; }
     V.GL_SetSwapInterval(0);
@@ -229,8 +248,10 @@ void win_sdl_show(int w, int h, int fullscreen) {
     g_shown = 1;
     /* typed characters, as Windows' WM_CHAR (names, chat, the Multi Mode address); never an
      * on-screen keyboard popping up for it (Steam Deck: not checked yet) */
+#ifndef __ANDROID__
     V.SetHint("SDL_ENABLE_SCREEN_KEYBOARD", "0");
     V.StartTextInput(g_win);
+#endif
 }
 
 void win_sdl_title(const char *title) { if (g_win) V.SetWindowTitle(g_win, title); snprintf(g_title, sizeof g_title, "%s", title); }
@@ -258,6 +279,7 @@ static unsigned vk_of(uint32_t k) {
     if (k >= 0x40000059u && k <= 0x40000061u) return VK_NUMPAD0 + 1 + (k - 0x40000059u);  /* keypad 1..9 */
     switch (k) {
     case 0x0D: case 0x40000058u: return VK_RETURN;   /* Enter, keypad Enter */
+    case 0x4000011Au: return VK_BROWSER_BACK;        /* Android's Back */
     case 0x1B: return VK_ESCAPE;      case 0x08: return VK_BACK;        case 0x09: return VK_TAB;
     case 0x20: return VK_SPACE;       case 0x7F: return VK_DELETE;
     case 0x4000004Fu: return VK_RIGHT; case 0x40000050u: return VK_LEFT;
@@ -356,6 +378,29 @@ static uint64_t now_ms(void) {
     return (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
 }
 
+static void (*g_finger)(int what, int64_t id, float x, float y);
+void win_sdl_on_touch(void (*finger)(int what, int64_t id, float x, float y)) { g_finger = finger; }
+void win_sdl_typing(int on) {
+#ifdef __ANDROID__
+    static int was;
+    if (!g_win || on == was) return;
+    was = on;
+    if (on) V.StartTextInput(g_win); else if (V.StopTextInput) V.StopTextInput(g_win);
+#else
+    (void)on;                                          /* a real keyboard: always */
+#endif
+}
+static void finger_event(const SDL_Event *e) {
+    static const int WHAT[4] = { TOUCH_DOWN, TOUCH_UP, TOUCH_MOVE, TOUCH_UP };
+    int64_t id;
+    float x, y;
+    int w = 0, h = 0;
+    memcpy(&id, e->pad + 24, sizeof id);
+    memcpy(&x, e->pad + 32, sizeof x);
+    memcpy(&y, e->pad + 36, sizeof y);
+    if (V.GetWindowSizeInPixels(g_win, &w, &h)) g_finger(WHAT[e->type - SDL_EVENT_FINGER_DOWN], id, x * (float)w, y * (float)h);
+}
+
 static int   g_held;                /* the mouse is the camera's */
 static float g_moved_x, g_moved_y;
 void win_sdl_mouse_hold(int on) {
@@ -396,6 +441,13 @@ static void mouse_event(const SDL_Event *e) {
         }
     }
     if (!V.GetWindowSize(g_win, &w, &h) || !V.GetWindowSizeInPixels(g_win, &pw, &ph) || w <= 0 || h <= 0) return;
+    if (g_finger && (vk == VK_LBUTTON || (!vk && e->type == SDL_EVENT_MOUSE_MOTION))) {
+        static int down;
+        const int now = vk ? e->type == SDL_EVENT_MOUSE_BUTTON_DOWN : down;
+        if (vk || down) g_finger(!vk ? TOUCH_MOVE : now ? TOUCH_DOWN : TOUCH_UP, 1, x * (float)pw / (float)w, y * (float)ph / (float)h);
+        down = now;
+        return;
+    }
     const int px = (int)(x * (float)pw / (float)w), py = (int)(y * (float)ph / (float)h);
     if (vk) {
         g_down[vk] = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN;     /* let go too when the window loses the focus */
@@ -458,6 +510,8 @@ int win_sdl_pump(void (*key)(unsigned msg, unsigned vk, int repeat)) {
             else { key(WM_KEYUP, vk, 0); g_down[vk] = 0; }
         } else if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP || e.type == SDL_EVENT_MOUSE_WHEEL) {
             if (g_mouse) mouse_event(&e);
+        } else if (e.type >= SDL_EVENT_FINGER_DOWN && e.type < SDL_EVENT_FINGER_DOWN + 4) {
+            if (g_finger) finger_event(&e);
         } else if (e.type == SDL_EVENT_TEXT_INPUT && key) {
             const char *t;
             memcpy(&t, e.pad + TEXT_OFF_TEXT, sizeof t);

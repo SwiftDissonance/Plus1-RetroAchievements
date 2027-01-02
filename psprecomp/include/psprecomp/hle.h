@@ -276,6 +276,9 @@ void psp_sched_set_vblank_rate(int mult);
 void psp_sched_hold_vblank(int hold, uint32_t gap_us);
 int  psp_sched_vblank_rate(void);
 void     psp_sched_set_vblank_hook(void (*fn)(void));
+/* Calls fn(arg) on the stack psp_sched_run() was called on, from code the scheduler runs. Java checks which stack it
+ * is called on, and a game's thread has one of its own (Android); elsewhere this is a plain call. */
+void     psp_sched_on_host_stack(void (*fn)(void *arg), void *arg);
 
 void     psp_sched_set_half_vblank_hook(void (*fn)(void));
 uint32_t psp_sched_wait_vblank(int allow_callbacks);

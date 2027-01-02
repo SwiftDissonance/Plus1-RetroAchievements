@@ -1,5 +1,6 @@
-# Builds the setups without any game file: Windows (build_setup_exe.bat nogame) and Linux (build_linux_setup.sh nogame).
-# Every push to main: both as artifacts of the run. Started by hand (Actions > Setup > Run workflow): also a
+# Builds the setups without any game file: Windows (build_setup_exe.bat nogame) and Linux (build_linux_setup.sh nogame),
+# and the Android app (tools/build_android.sh), signed with the secret ANDROID_KEY (docs/BUILDING.md).
+# Every push to main: all as artifacts of the run. Started by hand (Actions > Setup > Run workflow): also a
 # draft release named after VERSION, to try and then publish by hand; publishing makes its tag.
 name: Setup
 
@@ -65,6 +66,20 @@ jobs:
           cmake --build port\build-prod --config Release --parallel --target test_menu test_achievements test_saves_import test_update
           if errorlevel 1 exit /b 1
           ctest --test-dir port\build-prod -C Release -R "^(test_menu|test_achievements|test_saves_import|test_update)$" --timeout 120 --output-on-failure
+
+      # The setup's own commands (installer/setup.c), on a stand-in for the game's code
+      - name: Zig makes an Android game file on Windows
+        shell: bash
+        run: |
+          kit=$PWD/port/build-zig-prod/kit zig=$PWD/build/tools/zig/zig.exe w=$RUNNER_TEMP/phone
+          mkdir -p "$w"
+          "$zig" cc -target aarch64-linux-musl -fPIC -D__ANDROID__ -fsigned-char -ffp-contract=off -std=gnu11 -O1 -DNDEBUG -I "$kit/include" \
+            -c port/nogame/gen/recomp_funcs.c -o "$w/a.o"
+          cd "$kit"
+          "$zig" ld.lld -shared -Bsymbolic -soname plus1game.so -z max-page-size=16384 --no-as-needed --build-id=none --hash-style=both -s \
+            "$w/a.o" android/libplus1.so android/libc.so android/libm.so -o "$w/game.plus1"
+          echo "made $(wc -c < "$w/game.plus1") bytes for the app with the id $(cat android/abi.txt)"
+          echo "id=$(cat android/abi.txt)" >> "$GITHUB_STEP_SUMMARY"
 
       # GitHub limits how often a build machine may ask without a sign-in: then the same answer, asked for with one
       - name: The updater against the real GitHub
@@ -154,9 +169,53 @@ jobs:
           retention-days: 14
           compression-level: 0
 
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: deps
+          key: deps-linux-${{ hashFiles('port/cmake/Deps.cmake') }}
+
+      - name: NDK, build tools, ninja
+        run: |
+          v() { sed -n "s/.*\b$1=\([0-9.]*\).*/\1/p" tools/build_android.sh | head -1; }
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$(v NDK_V)" "build-tools;$(v TOOLS_V)" "platforms;android-$(v API)" > /dev/null
+          sudo apt-get install -y ninja-build zip > /dev/null
+
+      - name: The offline kit
+        run: cmake -P port/cmake/Deps.cmake
+
+      # A release with another key could not be installed over the last one: without the secret it is a test build
+      - name: Build the app
+        env:
+          KEY: ${{ secrets.ANDROID_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            (umask 077; printf '%s\n' "$KEY" > "$RUNNER_TEMP/key.pem")
+            export PLUS1_ANDROID_KEY="$RUNNER_TEMP/key.pem"
+          else echo "::warning::No secret ANDROID_KEY: the Android app is a test build, and a release goes without it (docs/BUILDING.md)"; fi
+          unset KEY
+          bash tools/build_android.sh
+          rm -f "$RUNNER_TEMP/key.pem"
+          cat build/InfinityPlus1-Android*.apk.sha256 >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: InfinityPlus1-Android
+          path: |
+            build/InfinityPlus1-Android*.apk
+            build/InfinityPlus1-Android*.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
   release:
     if: inputs.release
-    needs: [build, linux]
+    needs: [build, linux, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -173,7 +232,12 @@ jobs:
       - name: Draft release
         run: |
           (cd out && sha256sum -c InfinityPlus1_Setup.exe.sha256 InfinityPlus1-Setup-linux.sh.sha256)
+          app=()
+          if [ -f out/InfinityPlus1-Android.apk ]; then
+            (cd out && sha256sum -c InfinityPlus1-Android.apk.sha256)
+            app=(out/InfinityPlus1-Android.apk out/InfinityPlus1-Android.apk.sha256)
+          else echo "::warning::This release has no Android app: there is no secret ANDROID_KEY to sign it with (docs/BUILDING.md)"; fi
           v=$(tr -d '[:space:]' < VERSION)
           gh release create "$v" --draft --target "$GITHUB_SHA" --title "$v" --notes-file .github/release_notes.md --generate-notes \
             out/InfinityPlus1_Setup.exe out/InfinityPlus1_Setup.exe.sha256 \
-            out/InfinityPlus1-Setup-linux.sh out/InfinityPlus1-Setup-linux.sh.sha256
+            out/InfinityPlus1-Setup-linux.sh out/InfinityPlus1-Setup-linux.sh.sha256 "${app[@]}"

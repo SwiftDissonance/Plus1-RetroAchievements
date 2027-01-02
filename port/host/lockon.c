@@ -48,6 +48,9 @@ static slot g_slot[SLOTS];
 static int g_on, g_installed, g_told_toggle;
 static lockon_log_fn g_log;
 
+#if defined(__ANDROID__) && __ANDROID_API__ < 29      /* no timespec_get there */
+#define timespec_get(t, base) clock_gettime(CLOCK_REALTIME, (t))
+#endif
 static double now_s(void) {
     struct timespec ts;
     timespec_get(&ts, TIME_UTC);

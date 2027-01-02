@@ -13,6 +13,8 @@
 #define FILES     "https://github.com/" REPO "/releases/download/"
 #ifdef _WIN32
 #  define SETUP   "InfinityPlus1_Setup.exe"
+#elif defined(__ANDROID__)
+#  define SETUP   "InfinityPlus1-Android.apk"
 #else
 #  define SETUP   "InfinityPlus1-Setup-linux.sh"
 #endif
@@ -273,6 +275,12 @@ static int windows_fetch(const char *url, const char *user_agent, update_sink si
     return status;
 }
 #else
+#ifdef __ANDROID__
+#include "android.h"
+#undef main
+static int linux_fetch(const char *url, const char *user_agent, update_sink sink, void *ud) { return android_http(url, NULL, NULL, user_agent, sink, ud); }
+static int linux_fetch_ready(void) { return 1; }
+#else
 /* libcurl, as the achievements use it (rl_ra_http.c loads it and makes it ready, once for both). The option numbers are
  * curl.h's, the same since they were added. */
 int rl__ra_http_builtin_usable(void);
@@ -325,6 +333,8 @@ static int linux_fetch_ready(void) {
     *(void **)&C.init = dlsym(lib, "curl_easy_init");
     return C.init != NULL;
 }
+
+#endif
 
 static void *thread(void *p) { (void)p; work(); return NULL; }
 static int thread_start(void) {

@@ -334,6 +334,19 @@ float ui_button_width(int kind, int in) {
     return w < 9.2f ? 9.2f : w;
 }
 
+void ui_icon(const ui *u, float cx, float cy, float size, int icon, float alpha, uint32_t tint) {
+    const uint32_t *px = icon_picture(icon);
+    menu_image *im = u->im;
+    const float n = size * u->s * 4.0f / 3.0f, x0 = cx * u->s - n / 2, y0 = cy * u->s - n / 2, k = ICON_SIZE / n;
+    const unsigned cov = (unsigned)(alpha * 256.0f);
+    if (!px) return;
+    for (int j = (int)y0 < 0 ? 0 : (int)y0; j < (int)(y0 + n) + 1 && j < im->h; j++)
+        for (int i = (int)x0 < 0 ? 0 : (int)x0; i < (int)(x0 + n) + 1 && i < im->w; i++) {
+            const uint32_t c = icon_sample(px, ((float)i + 0.5f - x0) * k, ((float)j + 0.5f - y0) * k, k);
+            if (c >> 24) over(im->px + (size_t)j * (size_t)im->w + i, tint ? (c & 0xFF000000u) | (tint & 0xFFFFFFu) : c, cov, im->layer);
+        }
+}
+
 float ui_button(const ui *u, float x, float y, int kind, int in) {
     const float w = ui_button_width(kind, in), cy = y + 3.4f;
     const uint32_t *px = icon_picture(kind == IC_KEYS ? icon_of_key((unsigned)in, 1) : icon_of_pad(kind, in));
@@ -343,13 +356,7 @@ float ui_button(const ui *u, float x, float y, int kind, int in) {
         ui_text_mid(u, UI_BOLD, 7.0f, x + w / 2, cy - 7.0f * FONT_CAP / 2, button_name(kind, in, n, sizeof n), UI_WHITE);
         return w;
     }
-    menu_image *im = u->im;
-    const float n = ICON_W * u->s * 4.0f / 3.0f, x0 = (x + ICON_W / 2) * u->s - n / 2, y0 = cy * u->s - n / 2, k = ICON_SIZE / n;
-    for (int j = (int)y0 < 0 ? 0 : (int)y0; j < (int)(y0 + n) + 1 && j < im->h; j++)
-        for (int i = (int)x0 < 0 ? 0 : (int)x0; i < (int)(x0 + n) + 1 && i < im->w; i++) {
-            const uint32_t c = icon_sample(px, ((float)i + 0.5f - x0) * k, ((float)j + 0.5f - y0) * k, k);
-            if (c >> 24) over(im->px + (size_t)j * (size_t)im->w + i, c, 256, im->layer);
-        }
+    ui_icon(u, x + ICON_W / 2, cy, ICON_W, kind == IC_KEYS ? icon_of_key((unsigned)in, 1) : icon_of_pad(kind, in), 1.0f, 0);
     return w;
 }
 

@@ -54,6 +54,9 @@ static long long file_stamp(const char *path) {
 #define TAG_UNJ 0x004A4E55u
 #define TAG_UNT 0x00544E55u
 
+#if defined(__ANDROID__) && __ANDROID_API__ < 29      /* no timespec_get there */
+#define timespec_get(t, base) clock_gettime(CLOCK_REALTIME, (t))
+#endif
 static double now_ms(void) {
     struct timespec t;
     timespec_get(&t, TIME_UTC);

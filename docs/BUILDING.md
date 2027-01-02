@@ -5,6 +5,7 @@
 - [The other scripts](#the-other-scripts)
 - [Building without internet](#building-without-internet)
 - [Linux](#linux)
+- [Android](#android)
 - [Line endings](#line-endings)
 
 ## What you need
@@ -39,6 +40,7 @@ The release's name, shown in the logs and the setups, is the one line of `VERSIO
 | `build_prod.bat` | the build for players, in `prod\`; `build_prod.bat quick` skips `regen` |
 | `build_setup_exe.bat` | the Windows setup, `build\InfinityPlus1_Setup.exe` |
 | `build_linux_setup.sh` | the Linux setup, `build/InfinityPlus1-Setup-linux.sh` |
+| `tools/build_android.sh` | the Android app, `build/InfinityPlus1-Android.apk` |
 | `tools/build_linux_server.sh` | the Linux server archive, in `build/linux/` |
 
 **The setups carry no game code.** They hold our own code, already compiled, and the Zig compiler. On the player's PC they read the EBOOT from the player's disc and build the game from it.
@@ -104,6 +106,28 @@ Run it with `./InfinityPlus1 --iso <disc image>`.
 - **To run on older systems** (glibc 2.28 and newer), build with Zig, as the scripts above do: add `-DCMAKE_TOOLCHAIN_FILE=port/cmake/zig-linux-toolchain.cmake` to the last configure. `PSP2I_GLIBC` picks another version.
 - **In WSL,** `GALLIUM_DRIVER=d3d12` makes OpenGL use the graphics card.
 - **Not on Linux yet:** the server window (use the web panel), Direct3D 11, frame interpolation, the drawing thread (`ge_thread`), opening websites, and lowering the volume while other programs play sound.
+
+## Android
+
+`tools/build_android.sh` makes the app on Linux, without Gradle. It needs cmake, ninja, zip, a JDK (17 or newer) and the Android SDK, with `ANDROID_HOME` naming its folder:
+
+```sh
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "build-tools;35.0.1" "platforms;android-35"
+cmake -P port/cmake/Deps.cmake
+bash tools/build_android.sh
+```
+
+- **The app has no game code.** `libplus1.so` is the port without `gen/`. The game's code is a library of its own, `InfinityPlus1-Android.plus1`, which either setup compiles on the player's PC (`build_game.sh --android`, or `/android` and `--android` for the setups without their window), and `port/host/android.c` loads it.
+- **The two have to fit.** Both carry an id made from the engine's headers, the recompiler and the patch lists (`port/cmake/GameAbi.cmake`). A change to one of those means that every player needs a new game file: leave them alone for a small update if you can.
+- **For an emulator,** add the ABI: `bash tools/build_android.sh x86_64`. Its game file has to be compiled for `x86_64-linux-musl`.
+
+**The key.** Android installs an update only if it is signed with the same key as the app that is there. Make one, once:
+
+```sh
+openssl req -x509 -newkey rsa:3072 -nodes -days 10000 -subj "/CN=InfinityPlus1" -keyout key.tmp -out cert.tmp && cat key.tmp cert.tmp > android_key.pem && rm key.tmp cert.tmp
+```
+
+Keep `android_key.pem` somewhere safe and never commit it: with another key, every player has to remove the app, and its save, before the next version installs. `PLUS1_ANDROID_KEY=android_key.pem` signs a build with it. For GitHub's builds, put the whole text of the file into a secret named `ANDROID_KEY` (**Settings > Secrets and variables > Actions > New repository secret**). Without it they make a test build, and a release goes without the app.
 
 ## Line endings
 

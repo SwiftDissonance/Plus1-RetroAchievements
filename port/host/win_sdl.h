@@ -2,6 +2,8 @@
 #ifndef PSP2I_WIN_SDL_H
 #define PSP2I_WIN_SDL_H
 
+#include <stdint.h>
+
 #define WIN_SDL_TITLE "\xE2\x88\x9E+1"   /* "∞+1", UTF-8 */
 
 void *win_sdl_window(void);                    /* the window (for gl_platform_attach), or NULL */
@@ -16,6 +18,11 @@ int   win_sdl_pump(void (*key)(unsigned msg, unsigned vk, int repeat));
 /* The mouse, for the port's own windows: what (menu.h PTR_MOVE, PTR_WHEEL_*) and where, in the drawable's pixels. Its
  * buttons, as keys (winkeys.h VK_LBUTTON...): button, with where it was pressed. */
 void  win_sdl_on_mouse(void (*mouse)(int what, int x, int y), void (*button)(unsigned vk, int down, int x, int y));
+/* Fingers on a touch screen, as touch.h's touch_finger; NULL: none are wanted, the mouse stays one (elsewhere than on
+ * Android the mouse then plays a finger: to try it on a PC). */
+void  win_sdl_on_touch(void (*finger)(int what, int64_t id, float x, float y));
+/* Whether typing is wanted now: on a phone that shows its keyboard. */
+void  win_sdl_typing(int on);
 /* The mouse camera: 1 hides the cursor and keeps it in the window. How far it moved since the last call; 0: not held. */
 void  win_sdl_mouse_hold(int on);
 int   win_sdl_mouse_moved(int *dx, int *dy);

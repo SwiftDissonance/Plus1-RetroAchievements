@@ -649,9 +649,21 @@ static void sched_child(void) {
     psp_cpu.r[PSP_REG_V0] = 0;
 }
 
+/* psp_sched_on_host_stack: where threads have stacks of their own in our memory (Android), the call is on the caller's. */
+static int g_host_calls;
+static uintptr_t g_host_sp;
+static void host_inner(void *p) { g_host_calls += *(int *)p; }
+static void host_outer(void *p) {
+    char here;
+    g_host_sp = (uintptr_t)&here;
+    g_host_calls += *(int *)p;
+    psp_sched_on_host_stack(host_inner, p);       /* one inside another */
+}
 static void sched_root(void) {
     const uint32_t CHILD = 0x08801100u;
     psp_register(CHILD, sched_child);
+    int one = 1;
+    psp_sched_on_host_stack(host_outer, &one);
     sched_log(1);
     g_sched_sema = call5(psp_nid("sceKernelCreateSema"), 0, 0, 0, 1, 0);
     psp_cpu.r[PSP_REG_T1] = 0;
@@ -660,6 +672,7 @@ static void sched_root(void) {
     call(psp_nid("sceKernelWaitSema"), g_sched_sema, 1, 0, 0);
     sched_log(3);
     call(psp_nid("sceKernelDelayThread"), 2000, 0, 0, 0);
+    psp_sched_on_host_stack(host_outer, &one);
     sched_log(5);
     psp_cpu.r[PSP_REG_V0] = 0;
 }
@@ -672,6 +685,12 @@ static void test_scheduler(void) {
     psp_register(ROOT, sched_root);
     g_sched_n = 0;
     psp_sched_run(ROOT, 0, 0, 0x20, 0x4000, 0);
+    CHECK(g_host_calls == 4, "calls on the host's stack (%d)", g_host_calls);
+#if defined(PSPRECOMP_ASM_FIBERS) || defined(__ANDROID__)
+    char here;
+    const uintptr_t at = (uintptr_t)&here;
+    CHECK(at > g_host_sp && at - g_host_sp < 65536, "the call was on the host's own stack");
+#endif
     CHECK(g_sched_n == 5, "both threads ran to the end (%d steps)", g_sched_n);
     for (int i = 0; i < g_sched_n && i < 5; i++)
         CHECK(g_sched_log[i] == i + 1, "step %d was %d: priorities and waits decide who runs", i + 1, g_sched_log[i]);

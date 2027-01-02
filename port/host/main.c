@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -143,6 +144,8 @@ void d3d11_textures_refresh(void);
 #include "extram.h"
 #include "crash_memory.h"
 #include "linux_log.h"
+#include "touch.h"
+#include "android.h"
 #include "savelist.h"  /* the draw list while the game saves: its own memory */
 #include "bubble_size.h"   /* smaller speech bubbles */
 #include "hud_size.h"      /* a smaller HUD */
@@ -162,6 +165,12 @@ static void prompts_follow(int swap) {
 #endif
 }
 static int g_prompts;      /* BUTTON PROMPTS (button_prompts=) */
+static int g_touch_color = TOUCH_DEFAULT, g_touch_alpha = TOUCH_ALPHA_DEFAULT;   /* touch_color=, touch_opacity= */
+static int touch_wanted(void);
+#ifndef _WIN32
+static void touch_show(int cw, int ch);
+#endif
+static int g_touch_on;     /* the last input came from the touch screen (touch.h) */
 static int g_by_keys = -1; /* the player's last input came from the keyboard or mouse; -1: none yet */
 /* ---- end button prompts ---- */
 static void exe_dir(char *out, size_t cap);
@@ -1595,6 +1604,9 @@ static int gl_window_show(int cw, int ch) {
 #endif
         if (addr && gl_ge_show_scaled(addr, stride, (int)fmt, layer, SCREEN_W, SCREEN_H, x, y, w, h, cw, ch)) {
             gl_draw_ui(x, y, w, h, ch);
+#ifndef _WIN32
+            touch_show(cw, ch);
+#endif
             gl_ge_frame_mark();
             gl_platform_swap();
             return 0;
@@ -1605,9 +1617,22 @@ static int gl_window_show(int cw, int ch) {
 #endif
     if (gl_blit_frame(g_rgba, SCREEN_W, SCREEN_H, x, y, w, h, cw, ch) != 0) return -1;
     gl_draw_ui(x, y, w, h, ch);
+#ifndef _WIN32
+    touch_show(cw, ch);
+#endif
     gl_ge_frame_mark();
     gl_platform_swap();
     return 0;
+}
+
+static int touch_wanted(void) {
+#ifdef __ANDROID__
+    return 1;
+#elif !defined(PSP2I_PROD) && !defined(_WIN32)
+    return getenv("PSP2I_TOUCH") != NULL;      /* to try it on a PC: the mouse is the finger */
+#else
+    return 0;
+#endif
 }
 
 #ifndef _WIN32
@@ -1615,13 +1640,63 @@ static void sdl_button(unsigned vk, int down, int x, int y) {   /* as winq_mouse
     x = x < 0 ? 0 : x & 0x3FFF; y = y < 0 ? 0 : y & 0x3FFF;
     game_msg(g_wnd, down ? WM_KEYDOWN : WM_KEYUP, (WPARAM)vk, (LPARAM)x | (LPARAM)y << 14);
 }
+/* The touch screen: in our menu a finger is a mouse, whose wheel it turns as it goes up and down; else it is for the
+ * buttons (touch.c), which also work the prompts. */
+static void sdl_finger(int what, int64_t id, float x, float y) {
+    static int64_t mine;
+    static float x0, y0, at;
+    static int held, went;
+    g_touch_on = 1; g_by_keys = 0;
+    if (!g_menu.open) { held = 0; touch_finger(what, id, x, y); return; }
+    touch_let_go();
+    if (what == TOUCH_DOWN && !held) { held = 1; mine = id; x0 = x; y0 = at = y; went = 0; return; }
+    if (!held || id != mine) return;
+    int cw = 0, ch = 0;
+    win_sdl_size(&cw, &ch);
+    const float step = (float)ch / 20.0f;
+    if (fabsf(y - y0) > step * 0.6f || fabsf(x - x0) > step) went = 1;
+    for (; y - at > step; at += step) menu_mouse(PTR_WHEEL_UP, (int)x0, (int)y0);
+    for (; at - y > step; at -= step) menu_mouse(PTR_WHEEL_DOWN, (int)x0, (int)y0);
+    if (what != TOUCH_UP) return;
+    held = 0;
+    if (went) return;
+    menu_mouse(PTR_MOVE, (int)x, (int)y);
+    menu_mouse(PTR_LEFT, (int)x, (int)y);
+}
+static void touch_show(int cw, int ch) {      /* over everything, while it is in use */
+    int w, h, n;
+    unsigned serial;
+    float x, y, size;
+    touch_size(cw, ch);
+    if (!g_touch_on || g_menu.open) return;
+    const uint32_t *px = touch_picture(g_menu.touch_color, g_menu.touch_alpha, &w, &h, &serial);
+    if (px) gl_draw_layer(1, px, w, h, serial, 0, 0, cw, ch, ch);
+    px = touch_knob(&n, &x, &y, &size);
+    gl_draw_layer(2, px, n, n, 1, (int)x, (int)y, (int)size, (int)size, ch);
+}
+
 static void sdl_key(unsigned msg, unsigned vk, int repeat) {   /* win_sdl.c: a key, as Windows' message */
+    if (vk == VK_BROWSER_BACK) {               /* a phone's Back: the menu, and back in our windows */
+        vk = own_window_open() ? VK_ESCAPE : (unsigned)g_menu_vk;
+        if (msg == WM_KEYDOWN && vk == VK_ESCAPE && g_jp.open) { game_msg(g_wnd, WM_CHAR, 27, 0); return; }
+    }
     game_msg(g_wnd, msg, (WPARAM)vk, (repeat ? (LPARAM)1 << 30 : 0) | (msg == WM_SYSKEYDOWN ? (LPARAM)1 << 29 : 0));   /* bit 29: with Alt */
 }
+/* SDL on a phone asks Java, which looks at the stack it is called on (psp_sched_on_host_stack). */
+typedef struct { int typing, quit, w, h, full; } sdl_call;
+static void call_typing(void *p) { win_sdl_typing(((sdl_call *)p)->typing); }
+static void call_pump(void *p) { ((sdl_call *)p)->quit = win_sdl_pump(sdl_key); }
+static void call_show(void *p) { const sdl_call *c = (const sdl_call *)p; win_sdl_show(c->w, c->h, c->full); }
 static void window_apply_res(int mode) {
     int w = SCREEN_W * 2, h = SCREEN_H * 2;
+#ifdef __ANDROID__
+    const int full = 1;
+    (void)mode;
+#else
     const int full = !menu_res_size(mode, &w, &h);
-    win_sdl_show(w, h, full);
+#endif
+    sdl_call c = { .w = w, .h = h, .full = full };
+    psp_sched_on_host_stack(call_show, &c);
 }
 static int gl_window_show_sdl(void) {
     int cw, ch;
@@ -2143,7 +2218,11 @@ static int  g_last_windowed = RES_DEFAULT;
 
 static int g_res_saved = RES_DEFAULT;
 static int g_ren_saved = REN_D3D11;
+#ifdef __ANDROID__
+static int g_rscale_saved = RS_720P;     /* a phone's screen shows the PSP's pixels too well */
+#else
 static int g_rscale_saved = RS_NATIVE;
+#endif
 static int g_d3d_scale_saved = 1;      /* d3d11_scale= (GRAPHICS > D3D11 SCALE) */
 static int g_bubbles = 100;            /* speech_bubbles= (HUD > SPEECH BUBBLES): their size in percent */
 static int g_hud = 100;                /* hud_size= (HUD > HUD SIZE): the same for the HUD */
@@ -2304,6 +2383,8 @@ static int display_load(void) {
         else if (!strncmp(line, "texture_pack=", 13))  g_texture_pack = strncmp(line + 13, "off", 3) != 0;
         else if (!strncmp(line, "english_voices=", 15)) g_english_voices = strncmp(line + 15, "off", 3) != 0;
         else if (!strncmp(line, "swap_circle_cross=", 18)) g_swap_oc = !strncmp(line + 18, "on", 2);
+        else if (!strncmp(line, "touch_color=", 12)) { char c[24]; snprintf(c, sizeof c, "%.*s", (int)strcspn(line + 12, "\r\n"), line + 12); const int v = menu_touch_color_parse(c); if (v >= 0) g_touch_color = v; }
+        else if (!strncmp(line, "touch_opacity=", 14)) { const int v = atoi(line + 14) / 10; g_touch_alpha = v < TOUCH_ALPHA_MIN ? TOUCH_ALPHA_MIN : v > 10 ? 10 : v; }
         else if (!strncmp(line, "button_prompts=", 15)) g_prompts = menu_prompts_parse(line + 15);
         else if (!strncmp(line, "rs_speed=", 9))       g_rs_saved = (float)atof(line + 9);
         else if (!strncmp(line, "rs_speed_y=", 11))    g_rs_saved_y = (float)atof(line + 11);
@@ -2431,6 +2512,7 @@ static void display_write(FILE *f, int res) {
     fprintf(f, "; on = Circle and Cross exchanged (keys X/Z and controllers)\n");
     fprintf(f, "swap_circle_cross=%s\n", g_swap_oc ? "on" : "off");
     fprintf(f, "button_prompts=%s\n", menu_prompts_key(g_prompts));
+    if (touch_wanted()) fprintf(f, "touch_color=%s\ntouch_opacity=%d\n", menu_touch_color_name(g_touch_color), g_touch_alpha * 10);
     fprintf(f, "; the right stick: on = it turns the camera, off = it does nothing; rs_speed (left/right) and rs_speed_y (up/down) 1.00..2.00\n");
     fprintf(f, "right_stick=%s\nrs_speed=%.2f\nrs_speed_y=%.2f\n", g_rs_on ? "on" : "off", (double)menu_rs_speed(&g_menu), (double)menu_rs_speed_y(&g_menu));
     fprintf(f, "; controller sticks: dead zone in %% (0 = the game's own); the mouse turns the camera (on/off)\n");
@@ -2593,9 +2675,10 @@ static void prompts_step(void) {
     static const uint8_t KEY_ROW[PB_N] = { KB_CIRCLE, KB_CROSS, KB_TRIANGLE, KB_SQUARE, KB_L, KB_R, KB_START, KB_SELECT };
     static int swapped = -1, shown = -1;
     const int pad = input_sdl_kind();
-    const int kind = menu_prompts_kind(g_prompts, pad < 0 || g_by_keys > 0 ? IC_KEYS : pad);
+    const int kind = menu_prompts_kind(g_prompts, g_touch_on ? IC_PS5 : pad < 0 || g_by_keys > 0 ? IC_KEYS : pad);   /* (the touch buttons are the PSP's) */
     const int swap = g_swap_oc && kind != IC_KEYS;          /* the keyboard is never swapped */
     g_menu.kind = kind;
+    g_menu.touch = g_touch_on;
     g_menu.pad_kind = menu_prompts_kind(g_prompts == PROMPTS_KEYS ? PROMPTS_AUTO : g_prompts, pad < 0 ? IC_XBOX : pad);
     int icon[PB_N] = { 0 };
     for (int b = 0; b < PB_N && !IC_IS_PS(kind); b++) {
@@ -2789,6 +2872,11 @@ static void menu_step(void) {
         if (!g_headless) display_save(g_res_saved);
         fprintf(stderr, "menu: Circle/Cross %s, button prompts %s (saved)\n", g_swap_oc ? "swapped" : "normal", menu_prompts_key(g_prompts));
     }
+    if (fx & MFX_TOUCH) {
+        g_touch_color = g_menu.touch_color;
+        g_touch_alpha = g_menu.touch_alpha;
+        if (!g_headless) display_save(g_res_saved);
+    }
     if (fx & MFX_FONT) {
         g_menu.font = font_win_select(g_menu.font);
         snprintf(g_menu.font_name, sizeof g_menu.font_name, "%s", font_win_name(g_menu.font));
@@ -2915,13 +3003,15 @@ static void mouse_camera_step(void) {
     last_us = now;
 }
 #else
+static float g_touch_dx, g_touch_dy;
 static void mouse_camera_step(void) {
     static uint64_t last_us;
-    const int want = g_menu.mouse_cam && !own_window_open() && !g_headless && keys_on();
+    const int want = g_menu.mouse_cam && !g_touch_on && !own_window_open() && !g_headless && keys_on();
     win_sdl_mouse_hold(want);
     const uint64_t now = psp_sched_now_us();
     int dx, dy;
-    const int on = win_sdl_mouse_moved(&dx, &dy);
+    int on = win_sdl_mouse_moved(&dx, &dy);
+    if (g_touch_on && !own_window_open()) { dx = (int)g_touch_dx; dy = (int)g_touch_dy; on = 1; }   /* a finger beside the buttons */
     camera_mouse(on ? dx : 0, on ? dy : 0, last_us ? (double)(now - last_us) / 1e6 : 0.0);
     last_us = now;
 }
@@ -3043,13 +3133,28 @@ static void adhoc_late_member(const uint8_t mac[6], int joined, const uint8_t *j
                  psp_read32(0x08EDAD40u), psp_read32(0x08EE0FF4u), psp_read32(PARTY_COUNT));
 }
 
+typedef struct { uint32_t *b; uint8_t *ax, *ay; } poll_call;
+static void call_poll(void *p) { const poll_call *c = (const poll_call *)p; input_sdl_poll(c->b, c->ax, c->ay); }
 static void poll_controllers(void) {
     if (!g_sdl_on) return;
     uint32_t b;
     uint8_t ax, ay;
-    input_sdl_poll(&b, &ax, &ay);
-    if (input_sdl_used_now()) g_by_keys = 0;
+    poll_call c = { &b, &ax, &ay };
+    psp_sched_on_host_stack(call_poll, &c);
+    if (input_sdl_used_now()) { g_by_keys = 0; g_touch_on = 0; }
     uint32_t own = input_sdl_own_buttons();
+#ifndef _WIN32
+    {
+        uint32_t t;
+        uint8_t tx, ty;
+        int menu;
+        if (touch_read(&t, &tx, &ty, &g_touch_dx, &g_touch_dy, &menu) && g_touch_on) {
+            b |= t; own |= t;
+            if (tx != 128 || ty != 128) { ax = tx; ay = ty; }
+            if (menu) g_host_latched |= MI_TOGGLE;
+        }
+    }
+#endif
     {   /* CONTROLLER > FIRST PERSON: a press asks the game for first person on or off (fpview.c) */
         static int was;
         const int now = pad_row_held(&g_menu.pad, PADR_FIRST_PERSON, input_sdl_held());
@@ -3523,7 +3628,17 @@ static void on_vblank(void) {
         }
 #endif
         win_sdl_on_mouse(menu_mouse, sdl_button);
-        if (win_sdl_pump(sdl_key) && !g_close_at) {   /* the close button: as Windows' WM_CLOSE */
+        if (touch_wanted()) {
+            static int first = 1;
+            if (first) g_touch_on = 1;           /* until a controller or key is used */
+            first = 0;
+            win_sdl_on_touch(sdl_finger);
+            sdl_call c = { .typing = menu_editing(&g_menu) || g_jp.open || (kb_open() && !own_window_open()) };
+            psp_sched_on_host_stack(call_typing, &c);
+        }
+        sdl_call c = { 0 };
+        psp_sched_on_host_stack(call_pump, &c);
+        if (c.quit && !g_close_at) {   /* the close button: as Windows' WM_CLOSE */
             g_close_at = psp_sched_now_us() ? psp_sched_now_us() : 1;
             audio_set_master(0.0f);
             gamelog_note("exit: the window was closed");
@@ -4388,6 +4503,8 @@ static void exe_dir(char *out, size_t cap) {
     GetModuleFileNameA(NULL, out, (DWORD)cap);
     char *s = strrchr(out, '\\');
     if (s) *s = '\0';
+#elif defined(__ANDROID__)
+    snprintf(out, cap, "%s", android_dir());
 #else
     /* the program's own folder (the .desktop entry and Steam may start it from anywhere) */
     char p[1024];
@@ -4413,15 +4530,25 @@ static char g_setup_file[1100];
 static char **g_argv;
 static int setup_prepare(const char *setup) {
     snprintf(g_setup_file, sizeof g_setup_file, "%s", setup);
+#ifdef __ANDROID__
+    if (!android_install(setup)) { notice_post("Android did not take the update. See the log.", 8000); return 0; }
+#endif
     return 1;
 }
 static void setup_start(void) {
+#ifdef __ANDROID__
+    return;                                        /* setup_prepare handed it to Android */
+#endif
     char dir[1100];
     exe_dir(dir, sizeof dir);
     execl("/bin/sh", "sh", g_setup_file, "--update", "--dir", dir, (char *)NULL);
     gamelog_note("[update] the setup did not start: %s", strerror(errno));
 }
 static void restart_self(void) {
+#ifdef __ANDROID__
+    android_restart();
+    return;
+#endif
     execv("/proc/self/exe", g_argv);
     gamelog_note("exit: the game did not start again: %s", strerror(errno));
 }
@@ -4487,6 +4614,9 @@ int main(int argc, char **argv) {
     dpi_aware();
 #else
     g_argv = argv;
+#  ifdef __ANDROID__
+    android_start(argc, argv);
+#  endif
 #endif
     char dir[512], root[600] = "", eboot[700] = "", ms_dir[600] = "";
     char iso[700] = "";
@@ -4653,7 +4783,16 @@ int main(int argc, char **argv) {
         else { fprintf(stderr, "usage: %s [--root DIR] [--iso FILE | --extracted] [--eboot FILE] [--headless] [--seconds N] "
                                "[--capture-every N] [--capture-dir DIR]\n", argv[0]); return 2; }
     }
-#ifdef PSP2I_PROD
+#ifdef __ANDROID__
+    {
+        const char *why;
+        snprintf(root, sizeof root, "%s/GameData", dir);
+        host_mkdir(root);
+        snprintf(iso, sizeof iso, "%s", android_disc(&why));
+        if (why) { android_say(why); return 1; }
+        android_requests_init();
+    }
+#elif defined(PSP2I_PROD)
     if (prod_check(dir, root, sizeof root, eboot, sizeof eboot, iso, sizeof iso) != 0) return 1;
 #else
     if (no_args) {
@@ -4939,6 +5078,18 @@ int main(int argc, char **argv) {
     menu_hide(&g_menu, MENU_RENDERER);
     menu_hide(&g_menu, MENU_ATTENUATION);
     menu_hide(&g_menu, MENU_INTERP);
+    g_menu.touch_color = g_touch_color;
+    g_menu.touch_alpha = g_touch_alpha;
+    if (touch_wanted()) g_menu.hidden[MENU_TOUCH_COLOR] = g_menu.hidden[MENU_TOUCH_ALPHA] = 0;
+#  ifdef __ANDROID__
+    menu_hide(&g_menu, MENU_RESOLUTION);
+    menu_hide(&g_menu, MENU_MOUSE_CAM);
+    menu_hide(&g_menu, MENU_KEYS);
+    menu_hide(&g_menu, MENU_PC_TYPING);
+    menu_hide(&g_menu, MENU_VERTEX_WORK);      /* OpenGL ES 3.0 cannot do that on the GPU */
+    menu_hide(&g_menu, MENU_EXTRACT_MODELS);
+    menu_hide(&g_menu, MENU_LOAD_MODELS);
+#  endif
 #endif
     g_test_ticks = g_test_logic = 0;
 #endif

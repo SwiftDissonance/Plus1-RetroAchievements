@@ -85,6 +85,7 @@ static inline ULONGLONG GetTickCount64(void) {   /* milliseconds since some fixe
 #define VK_F11       0x7A
 #define VK_F12       0x7B
 #define VK_F24       0x87
+#define VK_BROWSER_BACK 0xA6
 #define VK_OEM_1     0xBA
 #define VK_OEM_PLUS  0xBB
 #define VK_OEM_COMMA 0xBC

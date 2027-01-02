@@ -175,6 +175,7 @@ typedef struct {
     int      prompts;     /* BUTTON PROMPTS: PROMPTS_AUTO, or always the same */
     int      kind;        /* the prompts shown (icons.h's IC_*), and the controller's own: the CONTROLLER page. Both set by the caller */
     int      pad_kind;
+    int      touch;       /* worked with a finger: no buttons to name (set by the caller) */
     int      psn_missions;
     int      plugin_n;
     int      plugin_first;

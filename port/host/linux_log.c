@@ -11,12 +11,36 @@
 #include <psprecomp/dispatch.h>
 #include <psprecomp/hle.h>
 
-#include <execinfo.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+
+#ifdef __ANDROID__                         /* no execinfo.h before Android 13 */
+#  include <dlfcn.h>
+#  include <unwind.h>
+typedef struct { void **at; int n, max; } trace;
+static _Unwind_Reason_Code trace_step(struct _Unwind_Context *c, void *p) {
+    trace *t = (trace *)p;
+    if (t->n == t->max) return _URC_END_OF_STACK;
+    t->at[t->n++] = (void *)_Unwind_GetIP(c);
+    return _URC_NO_REASON;
+}
+static int backtrace(void **at, int max) { trace t = { at, 0, max }; _Unwind_Backtrace(trace_step, &t); return t.n; }
+static void backtrace_symbols_fd(void *const *at, int n, int fd) {
+    for (int i = 0; i < n; i++) {
+        Dl_info d;
+        memset(&d, 0, sizeof d);
+        dladdr(at[i], &d);
+        dprintf(fd, "  #%02d %s+0x%zx %s\n", i, d.dli_fname ? d.dli_fname : "?", (size_t)((char *)at[i] - (char *)d.dli_fbase), d.dli_sname ? d.dli_sname : "");
+    }
+}
+#  define SYSTEM "Android"
+#else
+#  include <execinfo.h>
+#  define SYSTEM "Linux"
+#endif
 
 static char g_path[700], g_memory[700];
 
@@ -45,7 +69,7 @@ static void on_crash(int sig, siginfo_t *si, void *ctx) {
     FILE *f = freopen(g_path, "a", stderr);
     if (!f) f = stderr;
     const time_t now = time(NULL);
-    fprintf(f, "\n==== crash %.24s, InfinityPlus1 " PLUS1_VERSION ", Linux\n  signal %d (%s), address %p\n", ctime(&now), sig, strsignal(sig), si->si_addr);
+    fprintf(f, "\n==== crash %.24s, InfinityPlus1 " PLUS1_VERSION ", " SYSTEM "\n  signal %d (%s), address %p\n", ctime(&now), sig, strsignal(sig), si->si_addr);
     fflush(f);
     void *at[48];
     const int n = backtrace(at, 48);

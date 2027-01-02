@@ -16,7 +16,7 @@
  *
  * Without the window (tests, scripts):
  *   InfinityPlus1-Setup --install --game <psp2i.iso> [--patch <english.xdelta>] [--us <us.iso>] --dir <folder>
- *                       [--noshortcut] [--nobuildtools] [--steam]
+ *                       [--noshortcut] [--nobuildtools] [--steam] [--android]
  * prints what it does and exits 0 (done), 1 (failed) or 2 (bad arguments or discs).
  * An update, as the game starts it (port/host/main.c setup_start; the .sh hands it on):
  *   InfinityPlus1-Setup --update --dir <folder>     the same window: it starts by itself, and at the end the game
@@ -61,6 +61,7 @@
 extern char **environ;
 
 #define ENGLISH_ISO "Phantasy Star Portable 2 Infinity (English).iso"
+#define PHONE_FILE  "InfinityPlus1-Android.plus1"   /* the game's code for the Android app */
 #define REAL_JPN0   1581700       /* PPSSPP's real jpn0.pgf, as the Windows setup checks */
 #define PATHN       1024
 
@@ -78,7 +79,7 @@ static char g_zig_name[200];       /* zig-x86_64-linux-<version>.tar.xz */
 /* ---- the job and its log ---- */
 typedef struct {
     char game[PATHN], patch[PATHN], us[PATHN], dir[PATHN];
-    int needs_patch, shortcut, keep_tools, steam, update;   /* update: the menu entry and shortcuts stay as they are */
+    int needs_patch, shortcut, keep_tools, steam, phone, update;   /* update: the menu entry and shortcuts stay as they are */
 } job;
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -436,13 +437,14 @@ static void *build_watch(void *arg) {
     }
     return NULL;
 }
-static int build_game(const job *j, const char *iso) {
+/* phone: the game's code for the Android app instead. */
+static int build_game(const job *j, const char *iso, int phone) {
     char kit[PATHN], zig[PATHN], work[PATHN], eboot[PATHN], stamp_path[PATHN], exe[PATHN], script[PATHN];
     snprintf(kit, sizeof kit, "%s/build/kit", j->dir);
     snprintf(work, sizeof work, "%s/build/work", j->dir);
     snprintf(eboot, sizeof eboot, "%s/EBOOT.BIN", work);
-    snprintf(stamp_path, sizeof stamp_path, "%s/built.txt", work);
-    snprintf(exe, sizeof exe, "%s/InfinityPlus1", j->dir);
+    snprintf(stamp_path, sizeof stamp_path, "%s/%s", work, phone ? "built_phone.txt" : "built.txt");
+    snprintf(exe, sizeof exe, "%s/%s", j->dir, phone ? PHONE_FILE : "InfinityPlus1");
     snprintf(script, sizeof script, "%s/build_game.sh", kit);
     snprintf(zig, sizeof zig, "%s/build/zig/%.*s/zig", j->dir, (int)(strlen(g_zig_name) - strlen(".tar.xz")), g_zig_name);
     if (!file_exists(script) || !file_exists(zig)) { slog(1, "The build kit is missing from %s/build: the setup is damaged.", j->dir); return -1; }
@@ -461,20 +463,27 @@ static int build_game(const job *j, const char *iso) {
     }
     fclose(f);
     char stamp[200], have[200] = "";
-    snprintf(stamp, sizeof stamp, "eboot %016llX, setup %s\n", (unsigned long long)fnv64(b, size), g_built);
+    char abi[40] = "";
+    if (phone) {                               /* an app's update needs a new one only when the two would not fit */
+        char ap[PATHN];
+        snprintf(ap, sizeof ap, "%s/android/abi.txt", kit);
+        FILE *a = fopen(ap, "rb");
+        if (a) { const size_t n = fread(abi, 1, sizeof abi - 1, a); abi[n] = 0; fclose(a); }
+    }
+    snprintf(stamp, sizeof stamp, "eboot %016llX, %s %s\n", (unsigned long long)fnv64(b, size), phone ? "phone" : "setup", phone ? abi : g_built);
     FILE *s = fopen(stamp_path, "rb");
     if (s) { size_t n = fread(have, 1, sizeof have - 1, s); have[n] = 0; fclose(s); }
-    if (file_exists(exe) && !strcmp(have, stamp)) { free(b); slog(0, "The game code is unchanged (the same EBOOT and setup): InfinityPlus1 kept."); return 0; }
+    if (file_exists(exe) && !strcmp(have, stamp)) { free(b); slog(0, "The game code is unchanged (the same EBOOT and setup): %s kept.", name_of(exe)); return 0; }
     remove(stamp_path);
     FILE *e = fopen(eboot, "wb");
     const int ok = e && fwrite(b, 1, size, e) == size;
     if (e) fclose(e);
     free(b);
     if (!ok) { slog(1, "Cannot write %s.", eboot); return -1; }
-    slog(0, "Building the game on this PC from your disc's code (a few minutes)...");
+    slog(0, phone ? "Building the phone's game file (a few minutes more)..." : "Building the game on this PC from your disc's code (a few minutes)...");
     const time_t t0 = time(NULL);
     char *argv[] = { (char *)"/bin/bash", script, (char *)"--eboot", eboot, (char *)"--zig", zig, (char *)"--out", (char *)j->dir,
-                     (char *)"--work", work, NULL };
+                     (char *)"--work", work, phone ? (char *)"--android" : NULL, exe, NULL };
     pthread_t w;
     g_child = -1;   /* the watcher waits for the child */
     pthread_create(&w, NULL, build_watch, work);
@@ -485,7 +494,7 @@ static int build_game(const job *j, const char *iso) {
     if (r != 0 || !file_exists(exe)) { slog(1, "The build failed: the lines before this one say why."); return -1; }
     s = fopen(stamp_path, "wb");
     if (s) { fputs(stamp, s); fclose(s); }
-    slog(0, "Built InfinityPlus1 in %ld s.", (long)(time(NULL) - t0));
+    slog(0, "Built %s in %ld s.", name_of(exe), (long)(time(NULL) - t0));
     return 0;
 }
 static int unpack_tools(const job *j) {   /* the kit and Zig into <dir>/build */
@@ -614,7 +623,8 @@ static int install(job *j) {
     if (!r && !g_cancel) {
         char iso[PATHN];
         if (installed_iso(j, iso, sizeof iso) != 0) { slog(1, "The English disc is not in %s.", j->dir); r = 1; }
-        else if (build_game(j, iso) != 0) r = 1;
+        else if (build_game(j, iso, 0) != 0) r = 1;
+        else if (j->phone && !g_cancel && build_game(j, iso, 1) != 0) r = 1;
         else if (!j->keep_tools) drop_build_tools(j);
         else slog(0, "Build tools: Zig and its cache kept in %s/build, as chosen (faster rebuilds on updates).", j->dir);
     }
@@ -625,6 +635,7 @@ static int install(job *j) {
         slog(1, "The English voices could not be made: the game keeps its Japanese voices.");
     }
     progress(0.95);
+    if (!r && !g_cancel && j->phone) slog(0, "For your phone: copy " PHONE_FILE " and %s from this folder to it, and choose them in the app.", installed_iso(j, p, sizeof p) == 0 ? name_of(p) : "the disc");
     if (!r && !g_cancel) { copy_fonts(j); if (!j->update) shortcuts(j); }
     if (g_cancel) { slog(1, "Stopped."); r = 1; }
     else if (r) slog(1, "The installation failed: the messages before this one say why.");
@@ -670,12 +681,12 @@ static void fill_from(const char *dir, char box[B_N][PATHN]) {
 
 /* ---- the window ---- */
 #define CW 480             /* its picture's units, as ui.h's; drawn as large as the window is */
-#define CH 300
-enum { R_GAME, R_PATCH, R_US, R_DIR, R_DESKTOP, R_TOOLS, R_STEAM, R_INSTALL, R_QUIT, R_N };
+#define CH 312
+enum { R_GAME, R_PATCH, R_US, R_DIR, R_DESKTOP, R_TOOLS, R_STEAM, R_PHONE, R_INSTALL, R_QUIT, R_N };
 static char g_box[B_N][PATHN];
 static char g_msg[B_N][400];
 static int g_kind[B_N], g_needs_patch, g_patch_ok;
-static int g_opt_desktop = 1, g_opt_tools = 1, g_opt_steam = 0;
+static int g_opt_desktop = 1, g_opt_tools = 1, g_opt_steam = 0, g_opt_phone = 0;
 static int g_sel = R_GAME;
 static int g_update;                         /* --update: starts and ends by itself; 0 again when it fails */
 static int g_input = IC_KEYS;                /* the prompts: what was used last (icons.h) */
@@ -772,10 +783,10 @@ static void draw(menu_image *im) {
         place(b, 12, y - 2, CW - 24, 26);
         y += 27;
     }
-    static const char *const OPT[3] = { "Put a shortcut on the desktop", "Keep the build tools (750 MB): later updates are faster", "Add to Steam (Steam has to be closed)" };
-    const int *val[3] = { &g_opt_desktop, &g_opt_tools, &g_opt_steam };
+    static const char *const OPT[4] = { "Put a shortcut on the desktop", "Keep the build tools (750 MB): later updates are faster", "Add to Steam (Steam has to be closed)", "Also make the game file for the Android app" };
+    const int *val[4] = { &g_opt_desktop, &g_opt_tools, &g_opt_steam, &g_opt_phone };
     y += 1;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         const int sel = g_sel == R_DESKTOP + i;
         if (sel) ui_pick(u, 12, y - 1.5f, CW - 24, 13);
         ui_box(u, 18, y + 0.8f, 8.4f, 8.4f, 0, 0, 0, 0, 0xFF04101Fu, 0xFF0A1D38u, sel ? UI_AMBER : UI_EDGE, 0.6f);
@@ -791,7 +802,7 @@ static void draw(menu_image *im) {
     y += 20;
     draw_log(u, y, CH - 23 - y + 1);
     if (g_pick_note[0]) { ui_text_cut(u, UI_REGULAR, 7.6f, 14, CH - 13.2f, CW - 28, g_pick_note, UI_RED); return; }
-    float x = prompt(u, 14, PADI_CROSS, VK_RETURN, g_sel < B_N ? "Choose" : g_sel >= R_DESKTOP && g_sel <= R_STEAM ? "Change" : "Accept");
+    float x = prompt(u, 14, PADI_CROSS, VK_RETURN, g_sel < B_N ? "Choose" : g_sel >= R_DESKTOP && g_sel <= R_PHONE ? "Change" : "Accept");
     if (g_input != IC_KEYS) x = prompt(u, x, PADI_START, 0, "Install");
     x = prompt(u, x, PADI_SELECT, VK_ESCAPE, "Quit");
     if (g_input == IC_KEYS && g_sel < B_N) ui_text(u, UI_REGULAR, 7.6f, x, CH - 13.2f, "You can also type or paste a path", UI_DIM);
@@ -852,6 +863,7 @@ static void start_install(void) {
     g_job.shortcut = g_opt_desktop;
     g_job.keep_tools = g_opt_tools;
     g_job.steam = g_opt_steam;
+    g_job.phone = g_opt_phone;
     g_job.update = g_update;
     g_result = -1;
     g_running = 1;
@@ -868,6 +880,7 @@ static int activate(int row) {      /* 1: close the window */
     else if (row == R_DESKTOP) g_opt_desktop ^= 1;
     else if (row == R_TOOLS) g_opt_tools ^= 1;
     else if (row == R_STEAM) g_opt_steam ^= 1;
+    else if (row == R_PHONE) g_opt_phone ^= 1;
     else if (row == R_INSTALL) start_install();
     return 0;
 }
@@ -912,7 +925,7 @@ static int window_main(void) {
     const char *lab = getenv("PSP2I_WINDOW_LABEL");
     snprintf(title, sizeof title, "InfinityPlus1 %s%s%s", g_update ? "Update" : "Setup", lab && *lab ? " - " : "", lab && *lab ? lab : "");
     SDL_Renderer *ren = NULL;
-    if (!SDL_CreateWindowAndRenderer(title, 960, 600, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &g_win, &ren)) { fprintf(stderr, "setup: window: %s\n", SDL_GetError()); return 1; }
+    if (!SDL_CreateWindowAndRenderer(title, 960, 624, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &g_win, &ren)) { fprintf(stderr, "setup: window: %s\n", SDL_GetError()); return 1; }
     SDL_SetRenderLogicalPresentation(ren, CW, CH, SDL_LOGICAL_PRESENTATION_LETTERBOX);
     SDL_Texture *tex = NULL;
     menu_image im = { NULL, 0, 0, 0 };
@@ -1060,6 +1073,7 @@ static int cli_main(int argc, char **argv) {
         else if (!strcmp(a, "--noshortcut")) j.shortcut = 0;
         else if (!strcmp(a, "--nobuildtools")) j.keep_tools = 0;
         else if (!strcmp(a, "--steam")) j.steam = 1;
+        else if (!strcmp(a, "--android")) j.phone = 1;
         else { fprintf(stderr, "setup: unknown option %s\n", a); return 2; }
     }
     if (!j.dir[0]) { fprintf(stderr, "setup: --dir is needed\n"); return 2; }
@@ -1110,6 +1124,8 @@ int main(int argc, char **argv) {
         snprintf(tools, sizeof tools, "%s/build/zig", argv[3]);
         g_opt_desktop = 0;
         g_opt_tools = dir_exists(tools);
+        snprintf(tools, sizeof tools, "%s/" PHONE_FILE, argv[3]);
+        g_opt_phone = file_exists(tools);          /* made before: kept up to date */
         g_update = 1;
     } else if (g_setup_dir[0]) fill_from(g_setup_dir, g_box);
     /* the window's log, for the player and for bug reports: what it found, keys pressed, every message */

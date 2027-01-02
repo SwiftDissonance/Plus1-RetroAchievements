@@ -315,6 +315,7 @@ static int    g_n;
 
 /* the system font: the first of these that is there (Debian/Ubuntu, Arch/SteamOS, Fedora paths) */
 static const char *const SYSTEM_FONTS[] = {
+    "/system/fonts/Roboto-Regular.ttf", "/system/fonts/RobotoStatic-Regular.ttf", "/system/fonts/NotoSans-Regular.ttf",   /* Android */
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf",
     "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf",
     "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf",
@@ -323,6 +324,7 @@ static const char *const SYSTEM_FONTS[] = {
     "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf", NULL };
 /* fallbacks for characters the first font lacks (Japanese, Korean) */
 static const char *const FALLBACK_FONTS[] = {
+    "/system/fonts/NotoSansCJK-Regular.ttc", "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc", "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
     "/usr/share/fonts/truetype/fonts-japanese-gothic.ttf", "/usr/share/fonts/OTF/NotoSansCJK-Regular.ttc", NULL };
@@ -537,7 +539,10 @@ int font_win_select(int i) {
     for (int k = 0; SYSTEM_FONTS[k] && ok != 0; k++) if (is_file(SYSTEM_FONTS[k])) ok = fonts_load(SYSTEM_FONTS[k]);
     if (ok != 0) {
         char any[1024];
-        if (find_any_ttf("/usr/share/fonts", any, sizeof any, 0) == 0) ok = fonts_load(any);
+#ifdef __ANDROID__
+        if (find_any_ttf("/system/fonts", any, sizeof any, 0) == 0) ok = fonts_load(any);
+#endif
+        if (ok != 0 && find_any_ttf("/usr/share/fonts", any, sizeof any, 0) == 0) ok = fonts_load(any);
     }
     psp_font_set_host(ok == 0 ? host_glyph : NULL);
     if (ok == 0) fprintf(stderr, "font: system (%s), %d fallback(s)\n", g_face_path, g_nfont - 1);

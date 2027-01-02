@@ -548,6 +548,10 @@ static void draw_prompts(const ui *u, const menu_state *m, const char *hotkey) {
     const int ok = m->swap_oc ? PADI_CROSS : PADI_CIRCLE, no = m->swap_oc ? PADI_CIRCLE : PADI_CROSS;
     const int k_ok = row_key(m, KB_CIRCLE), k_no = row_key(m, KB_CROSS), k_tri = row_key(m, KB_TRIANGLE), k_sq = row_key(m, KB_SQUARE);
     float x = MENU_LEFT_X + 4.0f;
+    if (m->touch) {
+        ui_text(u, UI_REGULAR, SMALL, x, 253.3f, "Tap to choose. Swipe up or down to scroll. Your phone's Back button goes back.", UI_TEXT);
+        return;
+    }
     if (m->key_wait || m->pad_wait) {                      /* Escape alone does this, whatever is in use */
         x += ui_button(u, x, 252.5f, IC_KEYS, VK_ESCAPE) + 2.5f;
         ui_text(u, UI_REGULAR, SMALL, x, 253.3f, "Cancel", UI_TEXT);

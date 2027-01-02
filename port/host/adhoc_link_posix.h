@@ -88,12 +88,22 @@ static void Sleep(DWORD ms) {
 
 /* Threads: a HANDLE is a pthread; the start arguments are the thread's own (it frees them), so
  * CloseHandle right after CreateThread (a detached thread) is safe. */
-typedef struct { pthread_t t; int joined; } posix_thread;
-typedef struct { DWORD (*fn)(LPVOID); LPVOID arg; } posix_start;
+#ifdef __ANDROID__                                    /* no pthread_timedjoin_np: the thread says itself that it is over */
+typedef struct { int over, users; } posix_end;        /* the thread's and its HANDLE's */
+static void posix_end_leave(posix_end *e) { if (__atomic_sub_fetch(&e->users, 1, __ATOMIC_ACQ_REL) == 0) free(e); }
+#else
+typedef char posix_end;
+#endif
+typedef struct { pthread_t t; int joined; posix_end *end; } posix_thread;
+typedef struct { DWORD (*fn)(LPVOID); LPVOID arg; posix_end *end; } posix_start;
 static void *posix_tramp(void *p) {
     posix_start s = *(posix_start *)p;
     free(p);
     s.fn(s.arg);
+#ifdef __ANDROID__
+    __atomic_store_n(&s.end->over, 1, __ATOMIC_RELEASE);
+    posix_end_leave(s.end);
+#endif
     return NULL;
 }
 static HANDLE CreateThread(void *sa, size_t stack, DWORD (*fn)(LPVOID), LPVOID arg, DWORD flags, DWORD *id) {
@@ -103,11 +113,22 @@ static HANDLE CreateThread(void *sa, size_t stack, DWORD (*fn)(LPVOID), LPVOID a
     if (!h || !s) { free(h); free(s); return NULL; }
     s->fn = fn;
     s->arg = arg;
-    if (pthread_create(&h->t, NULL, posix_tramp, s) != 0) { free(h); free(s); return NULL; }
+#ifdef __ANDROID__
+    h->end = s->end = (posix_end *)calloc(1, sizeof *h->end);
+    if (!h->end) { free(h); free(s); return NULL; }
+    h->end->users = 2;
+#endif
+    if (pthread_create(&h->t, NULL, posix_tramp, s) != 0) { free(h->end); free(h); free(s); return NULL; }
     return h;
 }
 static DWORD WaitForSingleObject(HANDLE h, DWORD ms) {
     posix_thread *p = (posix_thread *)h;
+#ifdef __ANDROID__
+    for (const ULONGLONG t0 = GetTickCount64(); ; Sleep(2)) {
+        if (__atomic_load_n(&p->end->over, __ATOMIC_ACQUIRE)) { pthread_join(p->t, NULL); p->joined = 1; return 0; }
+        if (GetTickCount64() - t0 >= ms) return 0x102;
+    }
+#else
     struct timespec until;
     clock_gettime(CLOCK_REALTIME, &until);
     until.tv_sec += (time_t)(ms / 1000);
@@ -115,10 +136,14 @@ static DWORD WaitForSingleObject(HANDLE h, DWORD ms) {
     if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
     if (pthread_timedjoin_np(p->t, NULL, &until) == 0) { p->joined = 1; return 0; }
     return 0x102;   /* WAIT_TIMEOUT */
+#endif
 }
 static void CloseHandle(HANDLE h) {
     posix_thread *p = (posix_thread *)h;
     if (!p->joined) pthread_detach(p->t);
+#ifdef __ANDROID__
+    posix_end_leave(p->end);
+#endif
     free(p);
 }
 

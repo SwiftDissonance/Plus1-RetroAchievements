@@ -69,11 +69,12 @@
 
 enum { F_GAME, F_PATCH, F_US, F_DIR, NF };
 enum { K_NEUTRAL, K_OK, K_ERROR };
-enum { ID_EDIT = 100, ID_BROWSE = 110, ID_INSTALL = 200, ID_CLOSE, ID_FOLDER, ID_SHORTCUT, ID_DETAILS, ID_SRVSHORTCUT, ID_KEEPTOOLS };
+enum { ID_EDIT = 100, ID_BROWSE = 110, ID_INSTALL = 200, ID_CLOSE, ID_FOLDER, ID_SHORTCUT, ID_DETAILS, ID_SRVSHORTCUT, ID_KEEPTOOLS, ID_PHONE };
+#define PHONE_FILE L"InfinityPlus1-Android.plus1"   /* the game's code for the Android app */
 
 /* ---- state ---- */
 
-static HWND g_wnd, g_edit[NF], g_browse[NF], g_status[NF], g_shortcut, g_srvshortcut, g_keeptools, g_progress, g_log, g_install, g_close, g_folder;
+static HWND g_wnd, g_edit[NF], g_browse[NF], g_status[NF], g_shortcut, g_srvshortcut, g_keeptools, g_phone, g_progress, g_log, g_install, g_close, g_folder;
 static HWND g_line, g_details_btn;   /* the one-line status under the progress bar; Show / Hide details */
 static int g_line_err, g_details;
 static void layout(void);
@@ -98,7 +99,7 @@ static payload_entry *g_ent;
 static uint64_t g_payload_off;
 static wchar_t g_payload_err[300];
 
-typedef struct { wchar_t game[PATHN], patch[PATHN], us[PATHN], dir[PATHN]; int shortcut, server_shortcut, keep_tools, needs_patch; } job;
+typedef struct { wchar_t game[PATHN], patch[PATHN], us[PATHN], dir[PATHN]; int shortcut, server_shortcut, keep_tools, needs_patch, phone; } job;
 static job g_job;
 
 static int S(int x) { return MulDiv(x, g_dpi, 96); }
@@ -676,8 +677,11 @@ static int by_size_desc(const void *a, const void *b) {
 
 static double since(ULONGLONG t0) { return (double)(GetTickCount64() - t0) / 1000.0; }
 
-/* Progress 0.40 .. 0.90. 0 = InfinityPlus1.exe is built (or kept), -1 = failed (said why). */
-static int build_game(const wchar_t *dir, const wchar_t *iso) {
+/* Progress 0.40 .. 0.90. 0 = InfinityPlus1.exe is built (or kept), -1 = failed (said why). phone: the game's code for
+ * the Android app instead (ARM64), as build_game.sh --android does. */
+static int build_game(const wchar_t *dir, const wchar_t *iso, int phone) {
+    const wchar_t *const made = phone ? PHONE_FILE : L"InfinityPlus1.exe";
+    char abi[40] = "";
     wchar_t kit[PATHN], zig[PATHN], work[PATHN], gen[PATHN], obj[PATHN], logs[PATHN], cache[PATHN], p[PATHN], stamp_path[PATHN];
     swprintf(kit, PATHN, L"%ls\\build\\kit", dir);
     swprintf(zig, PATHN, L"%ls\\build\\zig\\zig.exe", dir);
@@ -686,7 +690,13 @@ static int build_game(const wchar_t *dir, const wchar_t *iso) {
     swprintf(obj, PATHN, L"%ls\\obj", work);
     swprintf(logs, PATHN, L"%ls\\logs", work);
     swprintf(cache, PATHN, L"%ls\\zigcache", work);
-    swprintf(stamp_path, PATHN, L"%ls\\built.txt", work);
+    swprintf(stamp_path, PATHN, L"%ls\\%ls", work, phone ? L"built_phone.txt" : L"built.txt");
+    if (phone) {                               /* an app's update needs a new one only when the two would not fit */
+        swprintf(p, PATHN, L"%ls\\android\\abi.txt", kit);
+        FILE *a = _wfopen(p, L"rb");
+        if (a) { const size_t n = fread(abi, 1, sizeof abi - 1, a); abi[n] = 0; fclose(a); }
+        if (strlen(abi) != 16) { logw(1, L"The build kit has no Android part: the setup program is damaged."); return -1; }
+    }
     swprintf(p, PATHN, L"%ls\\bin\\allegrexrecomp.exe", kit);
     if (!file_exists(p) || !file_exists(zig)) { logw(1, L"The build kit is missing from %ls\\build: the setup program is damaged.", dir); return -1; }
     if (!mkdirs(gen) || !mkdirs(obj) || !mkdirs(logs) || !mkdirs(cache)) { logw(1, L"Cannot make %ls.", work); return -1; }
@@ -696,15 +706,15 @@ static int build_game(const wchar_t *dir, const wchar_t *iso) {
     uint8_t *eboot = read_eboot(iso, &elen);
     if (!eboot) return -1;
     char stamp[200];
-    snprintf(stamp, sizeof stamp, "eboot %016llX, setup %s\r\n", (unsigned long long)fnv64(eboot, elen), g_hdr.built);
-    swprintf(p, PATHN, L"%ls\\InfinityPlus1.exe", dir);
+    snprintf(stamp, sizeof stamp, "eboot %016llX, %s %s\r\n", (unsigned long long)fnv64(eboot, elen), phone ? "phone" : "setup", phone ? abi : g_hdr.built);
+    swprintf(p, PATHN, L"%ls\\%ls", dir, made);
     {
         char have[200] = "";
         FILE *s = _wfopen(stamp_path, L"rb");
         if (s) { size_t n = fread(have, 1, sizeof have - 1, s); have[n] = 0; fclose(s); }
         if (file_exists(p) && !strcmp(have, stamp)) {
             free(eboot);
-            logw(0, L"The game code is unchanged (the same EBOOT and setup): InfinityPlus1.exe kept.");
+            logw(0, L"The game code is unchanged (the same EBOOT and setup): %ls kept.", made);
             return 0;
         }
     }
@@ -725,6 +735,7 @@ static int build_game(const wchar_t *dir, const wchar_t *iso) {
     if (jobs > cores) jobs = cores;
     if (jobs < 1) jobs = 1;
     int parts = cores < 12 ? 12 : cores > 32 ? 32 : cores;   /* small parts keep each compile near 1.5 GB */
+    if (phone) logw(0, L"The phone's game file, a few minutes more:");
     logw(0, L"Building the game code on this PC: %d processors, %.1f GB of memory free: %d compiles at a time.",
          cores, ms.ullAvailPhys / 1073741824.0, jobs);
     progress(0.40);
@@ -778,8 +789,8 @@ static int build_game(const wchar_t *dir, const wchar_t *iso) {
             wcsncpy_s(base, MAX_PATH, src[next].name, _TRUNCATE);
             wchar_t *dot = wcsrchr(base, L'.');
             if (dot) *dot = 0;
-            swprintf(cmd, 8192, L"\"%ls\" cc -target x86_64-windows-gnu -std=gnu11 -O1 -DNDEBUG -I \"%ls\" -I \"%ls\\include\" -c \"%ls\\%ls\" -o \"%ls\\%ls.o\"",
-                     zig, gen, kit, gen, src[next].name, obj, base);
+            swprintf(cmd, 8192, L"\"%ls\" cc -target %ls -std=gnu11 -O1 -DNDEBUG -I \"%ls\" -I \"%ls\\include\" -c \"%ls\\%ls\" -o \"%ls\\%ls.o\"",
+                     zig, phone ? L"aarch64-linux-musl -fPIC -D__ANDROID__ -fsigned-char -ffp-contract=off" : L"x86_64-windows-gnu", gen, kit, gen, src[next].name, obj, base);
             swprintf(lp, PATHN, L"%ls\\cc_%ls.txt", logs, base);
             if (start_kid(cmd, work, lp, &run[nrun]) != 0) { failed = 1; break; }
             runi[nrun++] = next++;
@@ -814,8 +825,10 @@ static int build_game(const wchar_t *dir, const wchar_t *iso) {
 
     /* 3. Link, in the kit folder (link.rsp names the kit's files relative to it) */
     t = GetTickCount64();
-    logw(0, L"Linking InfinityPlus1.exe ...");
-    int n = swprintf(cmd, 8192, L"\"%ls\" c++ -target x86_64-windows-gnu -O1", zig);
+    logw(0, L"Linking %ls ...", made);
+    int n = phone ? swprintf(cmd, 8192, L"\"%ls\" ld.lld -shared -Bsymbolic -soname plus1game.so -z max-page-size=16384 --no-as-needed "
+                                        L"--build-id=none --hash-style=both -s", zig)
+                  : swprintf(cmd, 8192, L"\"%ls\" c++ -target x86_64-windows-gnu -O1", zig);
     {
         wchar_t pat[PATHN];
         swprintf(pat, PATHN, L"%ls\\*.o", obj);
@@ -827,18 +840,27 @@ static int build_game(const wchar_t *dir, const wchar_t *iso) {
             FindClose(h);
         }
     }
-    swprintf(p, PATHN, L"%ls\\InfinityPlus1.exe.part", dir);
-    swprintf(cmd + n, 8192 - n, L" @link.rsp -o \"%ls\"", p);
+    swprintf(p, PATHN, L"%ls\\%ls.part", dir, made);
+    swprintf(cmd + n, 8192 - n, phone ? L" android/libplus1.so android/libc.so android/libm.so -o \"%ls\"" : L" @link.rsp -o \"%ls\"", p);
     swprintf(lp, PATHN, L"%ls\\link.txt", logs);
-    if (run_kid(L"Linking InfinityPlus1.exe", cmd, kit, lp) != 0) { DeleteFileW(p); return -1; }
+    if (run_kid(phone ? L"Linking the phone's game file" : L"Linking InfinityPlus1.exe", cmd, kit, lp) != 0) { DeleteFileW(p); return -1; }
+    if (phone) {                               /* its last 64 bytes: which app it fits (port/cmake/GameAbi.cmake) */
+        char end[80], id[40];
+        snprintf(id, sizeof id, "PLUS1GAME1 %s", abi);
+        snprintf(end, sizeof end, "%-63s\n", id);
+        FILE *a = _wfopen(p, L"ab");
+        const int ok = a && fwrite(end, 1, 64, a) == 64;
+        if (a && fclose(a) != 0) { DeleteFileW(p); return -1; }
+        if (!ok) { logw(1, L"Cannot write %ls.", p); DeleteFileW(p); return -1; }
+    }
     wchar_t exe[PATHN];
-    swprintf(exe, PATHN, L"%ls\\InfinityPlus1.exe", dir);
+    swprintf(exe, PATHN, L"%ls\\%ls", dir, made);
     if (!MoveFileExW(p, exe, MOVEFILE_REPLACE_EXISTING)) {
         DeleteFileW(p);
         logw(1, L"Cannot replace %ls: is the game running? Close it, then install again.", exe);
         return -1;
     }
-    logw(0, L"InfinityPlus1.exe built (link %.1f s; the whole build %.1f s).", since(t), since(t0));
+    logw(0, L"%ls built (link %.1f s; the whole build %.1f s).", made, since(t), since(t0));
     write_file(stamp_path, stamp, strlen(stamp));
     /* the game code and its objects: not needed any more (about 500 MB); Zig's cache stays for the next build */
     delete_matching(gen, L"*.c");
@@ -1207,7 +1229,8 @@ static int do_install(const job *j) {
     if (!r && !g_cancel) {
         wchar_t iso[PATHN];
         if (installed_iso(j, iso, PATHN) != 0) { logw(1, L"The English disc is not in %ls.", j->dir); r = 1; }
-        else if (build_game(j->dir, iso) != 0) r = 1;
+        else if (build_game(j->dir, iso, 0) != 0) r = 1;
+        else if (j->phone && !g_cancel && build_game(j->dir, iso, 1) != 0) r = 1;
         else if (!j->keep_tools) drop_build_tools(j->dir);
         else logw(0, L"Build tools: Zig and its cache kept in %ls\\build, as chosen (faster rebuilds on updates).", j->dir);
     }
@@ -1239,6 +1262,9 @@ static int do_install(const job *j) {
     else if (r) logw(1, L"The installation failed: the messages before this one say why.");
     else {
         progress(1.0);
+        wchar_t iso[PATHN];
+        if (j->phone) logw(0, L"For your phone: copy %ls and %ls from this folder to it, and choose them in the app.", PHONE_FILE,
+                           installed_iso(j, iso, PATHN) == 0 ? name_of(iso) : L"the disc image");
         logw(0, L"Done%ls. Play with InfinityPlus1.exe in %ls%ls.", warn ? L", with the problem above" : L"", j->dir, j->shortcut ? L" or the desktop shortcut" : L"");
     }
     if (g_logfile != INVALID_HANDLE_VALUE) { CloseHandle(g_logfile); g_logfile = INVALID_HANDLE_VALUE; }
@@ -1266,6 +1292,7 @@ static void update_buttons(void) {
     EnableWindow(g_shortcut, g_state != 1);
     EnableWindow(g_srvshortcut, g_state != 1);
     EnableWindow(g_keeptools, g_state != 1);
+    EnableWindow(g_phone, g_state != 1);
 }
 
 /* The game disc of the install already in `dir` (an update), into out: the English-patched disc this
@@ -1438,7 +1465,7 @@ static int min_width(void) { return S(600); }
 
 /* The contents' height without the log (the steps layout() takes). */
 static int base_height(void) {
-    return S(16) + S(32) + S(30) + NF * (S(22) + S(29) + S(26)) + S(26) + S(26) + S(30) + S(20) + S(28) + S(30) + S(16);
+    return S(16) + S(32) + S(30) + NF * (S(22) + S(29) + S(26)) + S(26) + S(26) + S(26) + S(30) + S(20) + S(28) + S(30) + S(16);
 }
 
 static void create_controls(void) {
@@ -1466,6 +1493,8 @@ static void create_controls(void) {
     g_keeptools = mk(L"BUTTON", L"Keep the build tools (Zig and its cache, about 750 MB; faster rebuilds on updates)",
                      BS_AUTOCHECKBOX | WS_TABSTOP, 0, 0, 10, 10, ID_KEEPTOOLS, g_font);
     SendMessageW(g_keeptools, BM_SETCHECK, BST_CHECKED, 0);     /* as without the window (/nobuildtools) */
+    g_phone = mk(L"BUTTON", L"Also make the game file for the Android app (a few minutes more)",
+                 BS_AUTOCHECKBOX | WS_TABSTOP, 0, 0, 10, 10, ID_PHONE, g_font);
     g_progress = mk(PROGRESS_CLASSW, L"", 0, 0, 0, 10, 10, -1, g_font);
     SendMessageW(g_progress, PBM_SETRANGE32, 0, 1000);
     /* one line: what install is doing (its last message); the whole log is behind Show details */
@@ -1529,6 +1558,8 @@ static void layout(void) {
     PUT(g_srvshortcut, m, y, W - 2 * m, S(22));
     y += S(26);
     PUT(g_keeptools, m, y, W - 2 * m, S(22));
+    y += S(26);
+    PUT(g_phone, m, y, W - 2 * m, S(22));
     y += S(30);
     PUT(g_progress, m, y, W - 2 * m, S(16));
     y += S(20);
@@ -1585,6 +1616,7 @@ static void start_install(void) {
     g_job.shortcut = SendMessageW(g_shortcut, BM_GETCHECK, 0, 0) == BST_CHECKED;
     g_job.server_shortcut = SendMessageW(g_srvshortcut, BM_GETCHECK, 0, 0) == BST_CHECKED;
     g_job.keep_tools = SendMessageW(g_keeptools, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    g_job.phone = SendMessageW(g_phone, BM_GETCHECK, 0, 0) == BST_CHECKED;
     wcscpy_s(g_done_dir, PATHN, g_job.dir);
     SetWindowTextW(g_log, L"");
     SetWindowTextW(g_line, L"");
@@ -1884,9 +1916,10 @@ static int run_cli(int argc, wchar_t **argv) {
         else if (!_wcsicmp(argv[i], L"/noshortcut")) j.shortcut = 0;
         else if (!_wcsicmp(argv[i], L"/noservershortcut")) j.server_shortcut = 0;
         else if (!_wcsicmp(argv[i], L"/nobuildtools")) j.keep_tools = 0;
+        else if (!_wcsicmp(argv[i], L"/android")) j.phone = 1;
         else {
             out_cli(L"usage: InfinityPlus1_Setup.exe /install /game <psp2i.iso> [/patch <english.xdelta>] [/us <us.iso>] /dir <folder>\r\n"
-                    L"                       [/noshortcut] [/noservershortcut] [/nobuildtools]");
+                    L"                       [/noshortcut] [/noservershortcut] [/nobuildtools] [/android]");
             return 2;
         }
     }
@@ -1980,6 +2013,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
         SendMessageW(g_shortcut, BM_SETCHECK, BST_UNCHECKED, 0);          /* those there keep working */
         SendMessageW(g_srvshortcut, BM_SETCHECK, BST_UNCHECKED, 0);
         SendMessageW(g_keeptools, BM_SETCHECK, dir_exists(tools) ? BST_CHECKED : BST_UNCHECKED, 0);
+        swprintf(tools, PATHN + 16, L"%ls\\%ls", dir, PHONE_FILE);
+        SendMessageW(g_phone, BM_SETCHECK, file_exists(tools) ? BST_CHECKED : BST_UNCHECKED, 0);   /* made before: kept up to date */
         SetWindowTextW(g_wnd, L"\x221E+1 Update");
         g_update = 1;
         g_wait_for = pid ? OpenProcess(SYNCHRONIZE, FALSE, pid) : NULL;

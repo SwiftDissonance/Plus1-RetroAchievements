@@ -24,6 +24,8 @@ void gl_ge_show_twin(int k);
 void gl_ge_interp_stats(char *out, size_t cap);
 /* The port's own windows (ui_layer.h) over the picture just drawn at x, y, vw x vh of a cw x ch window: before the swap. */
 void gl_draw_ui(int x, int y, int vw, int vh, int ch);
+/* A picture of 0xAARRGGBB at x, y (may be between pixels), vw x vh large; slot 0..3 keeps its texture while serial stays. */
+void gl_draw_layer(int slot, const uint32_t *px, int w, int h, unsigned serial, int x, int y, int vw, int vh, int ch);
 int  gl_draw_overlay(const uint32_t *px, int w, int h, int x, int y, int vw, int vh, int cw, int ch);
 int  gl_blit_frame(const uint32_t *px, int w, int h, int x, int y, int vw, int vh, int cw, int ch);
 void gl_ge_report(FILE *out);

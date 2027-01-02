@@ -22,9 +22,9 @@
 #else
 #  include <time.h>
 #  include <unistd.h>
-#  if defined(PSPRECOMP_THREAD_FIBERS)
+#  if defined(PSPRECOMP_THREAD_FIBERS) || defined(PSPRECOMP_ASM_FIBERS)
 #    include <pthread.h>
-#  elif !defined(PSPRECOMP_ASM_FIBERS)
+#  else
 #    include <ucontext.h>
 #  endif
 #endif
@@ -1020,7 +1020,18 @@ static struct {
     uint32_t entry, arglen, argp, prio, stack_size, gp;
     int      rc;
     void    *caller_sp;
+    int      on;
+    pthread_t thread;
 } g_run;
+
+static struct { void (*fn)(void *); void *arg, *back; int on; } g_host_call;
+
+void psp_sched_on_host_stack(void (*fn)(void *arg), void *arg) {
+    if (!g_run.on || g_host_call.on || !pthread_equal(pthread_self(), g_run.thread)) { fn(arg); return; }
+    g_host_call.fn = fn;
+    g_host_call.arg = arg;
+    psp_fiber_switch(&g_host_call.back, g_run.caller_sp);
+}
 
 static void sched_on_own_stack(void *unused) {
     (void)unused;
@@ -1035,11 +1046,25 @@ int psp_sched_run(uint32_t entry, uint32_t arglen, uint32_t argp,
     if (!stack) return sched_run(entry, arglen, argp, prio, stack_size, gp);
     g_run.entry = entry; g_run.arglen = arglen; g_run.argp = argp;
     g_run.prio = prio; g_run.stack_size = stack_size; g_run.gp = gp;
-    psp_fiber_switch(&g_run.caller_sp, asm_seed(stack, FIBER_STACK_RESERVE, sched_on_own_stack, NULL));
+    g_run.thread = pthread_self();
+    g_run.on = 1;
+    void *to = asm_seed(stack, FIBER_STACK_RESERVE, sched_on_own_stack, NULL);
+    for (;;) {
+        psp_fiber_switch(&g_run.caller_sp, to);
+        if (!g_host_call.fn) break;                    /* it is over; else a call for this stack */
+        void (*fn)(void *) = g_host_call.fn;
+        g_host_call.fn = NULL;
+        g_host_call.on = 1;
+        fn(g_host_call.arg);
+        g_host_call.on = 0;
+        to = g_host_call.back;
+    }
+    g_run.on = 0;
     free(stack);
     return g_run.rc;
 }
 #else
+void psp_sched_on_host_stack(void (*fn)(void *arg), void *arg) { fn(arg); }
 int psp_sched_run(uint32_t entry, uint32_t arglen, uint32_t argp,
                   uint32_t prio, uint32_t stack_size, uint32_t gp) {
     return sched_run(entry, arglen, argp, prio, stack_size, gp);

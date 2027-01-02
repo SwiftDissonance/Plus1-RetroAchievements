@@ -2541,26 +2541,22 @@ int gl_ge_show_scaled(uint32_t addr, uint32_t stride, int fmt, const uint32_t *l
     return 1;
 }
 
-void gl_draw_ui(int x, int y, int vw, int vh, int ch) {
-    static GLuint prog, tex;
+void gl_draw_layer(int slot, const uint32_t *px, int w, int h, unsigned serial, int x, int y, int vw, int vh, int ch) {
+    static GLuint prog;
     static GLint u_scale;
-    static int tw, th;
-    static unsigned have;
-    int w, h;
-    unsigned serial;
-    const uint32_t *px = ui_layer_lock(&w, &h, &serial);
-    if (!px) return;
-    if (!blit_ready() || (!prog && !(prog = gl_program("ui", BVS_SRC, LFS_SRC)))) { ui_layer_unlock(); return; }
+    static struct { GLuint tex; int w, h; unsigned have; } T[4];
+    if (!px || slot < 0 || slot >= 4) return;
+    if (!blit_ready() || (!prog && !(prog = gl_program("ui", BVS_SRC, LFS_SRC)))) return;
     u_scale = glGetUniformLocation(prog, "S");
     glActiveTexture(GL_TEXTURE0);
-    const int fresh = !tex || tw != w || th != h;
+    const int fresh = !T[slot].tex || T[slot].w != w || T[slot].h != h;
     if (fresh) {
-        if (tex) glDeleteTextures(1, &tex);
-        tex = new_texture((uint32_t)w, (uint32_t)h);
-        tw = w; th = h;
+        if (T[slot].tex) glDeleteTextures(1, &T[slot].tex);
+        T[slot].tex = new_texture((uint32_t)w, (uint32_t)h);
+        T[slot].w = w; T[slot].h = h;
     }
-    glBindTexture(GL_TEXTURE_2D, tex);
-    if (fresh || serial != have) {
+    glBindTexture(GL_TEXTURE_2D, T[slot].tex);
+    if (fresh || serial != T[slot].have) {
 #ifdef PSP2I_GLES
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
@@ -2568,9 +2564,8 @@ void gl_draw_ui(int x, int y, int vw, int vh, int ch) {
 #else
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, px);
 #endif
-        have = serial;
+        T[slot].have = serial;
     }
-    ui_layer_unlock();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_DEPTH_TEST);
@@ -2585,6 +2580,15 @@ void gl_draw_ui(int x, int y, int vw, int vh, int ch) {
     glBindVertexArray(g_xvao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glDisable(GL_BLEND);
+}
+
+void gl_draw_ui(int x, int y, int vw, int vh, int ch) {
+    int w, h;
+    unsigned serial;
+    const uint32_t *px = ui_layer_lock(&w, &h, &serial);
+    if (!px) return;
+    gl_draw_layer(0, px, w, h, serial, x, y, vw, vh, ch);
+    ui_layer_unlock();
 }
 
 #define GPU_Q 8

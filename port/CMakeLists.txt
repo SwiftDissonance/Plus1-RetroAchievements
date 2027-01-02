@@ -7,6 +7,10 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 
 include(cmake/Version.cmake)   # ../VERSION -> plus1_version.h
 
+if(ANDROID)   # as on a PC: char has a sign, and a * b + c is rounded twice (as the PSP does, and as the other players' games do)
+    add_compile_options(-fsigned-char -ffp-contract=off)
+endif()
+
 set(PSPRECOMP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../psprecomp CACHE PATH "psprecomp toolkit source")
 add_subdirectory(${PSPRECOMP_DIR} psprecomp EXCLUDE_FROM_ALL)
 
@@ -36,10 +40,10 @@ set(PSP2I_GEN_SOURCES ${PSP2I_GEN_DIR}/recomp_funcs.c ${PSP2I_GEN_PARTS})
 # font_win.c, web_overlay.cpp) build everywhere: elsewhere they are their own stand-ins.
 set(PSP2I_PLATFORM_SOURCES)
 if(NOT WIN32)
-    set(PSP2I_PLATFORM_SOURCES host/win_sdl.c)
+    set(PSP2I_PLATFORM_SOURCES host/win_sdl.c host/touch.c host/android.c)
 endif()
 
-add_executable(psp2i
+set(PSP2I_SOURCES
     host/main.c
     host/oracle.c
     host/d3d11.c
@@ -105,8 +109,23 @@ add_executable(psp2i
     ${PSP2I_GEN_SOURCES}
     ${PSP2I_GEN_DIR}/recomp_imports.c
 )
-# The file is named after the project; the target stays psp2i.
-set_target_properties(psp2i PROPERTIES OUTPUT_NAME InfinityPlus1)
+if(ANDROID)
+    # The app's libplus1.so: everything but the game's code, which the player's PC builds (build_game.sh --android,
+    # the setups) and host/android.c loads. That takes its functions from here, so all of them stay and are exported.
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/GameAbi.cmake)
+    psp2i_game_abi(PSP2I_GAME_ABI ${CMAKE_CURRENT_SOURCE_DIR})
+    file(WRITE ${CMAKE_BINARY_DIR}/abi.txt "${PSP2I_GAME_ABI}")
+    list(REMOVE_ITEM PSP2I_SOURCES ${PSP2I_GEN_SOURCES} ${PSP2I_GEN_DIR}/recomp_imports.c)
+    add_library(psp2i SHARED ${PSP2I_SOURCES})
+    set_target_properties(psp2i PROPERTIES OUTPUT_NAME plus1)
+    target_compile_definitions(psp2i PRIVATE PSP2I_GLES)
+    target_link_options(psp2i PRIVATE -Wl,-Bsymbolic -Wl,-z,max-page-size=16384)
+    target_link_libraries(psp2i PRIVATE -Wl,--whole-archive psprecomp -Wl,--no-whole-archive log)
+else()
+    add_executable(psp2i ${PSP2I_SOURCES})
+    # The file is named after the project; the target stays psp2i.
+    set_target_properties(psp2i PROPERTIES OUTPUT_NAME InfinityPlus1)
+endif()
 target_include_directories(psp2i PRIVATE ${PSP2I_GEN_DIR} ${PSPRECOMP_DIR}/tools/allegrexrecomp ${PLUS1_VERSION_DIR})
 target_link_libraries(psp2i PRIVATE psprecomp)
 
@@ -566,7 +585,7 @@ if(PSP2I_ZIG_KIT)
     endif()
     add_custom_target(psp2i_kit
         COMMAND ${CMAKE_COMMAND} -DBIN=${CMAKE_BINARY_DIR} -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -DAR=${CMAKE_AR}
-                -DKIT=${CMAKE_BINARY_DIR}/kit "-DLIBS=${_kit_libs}" -DRECOMP=$<TARGET_FILE:allegrexrecomp> ${_kit_linux}
+                -DKIT=${CMAKE_BINARY_DIR}/kit "-DLIBS=${_kit_libs}" -DRECOMP=$<TARGET_FILE:allegrexrecomp> -DZIG=${PSP2I_ZIG} ${_kit_linux}
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/zig-kit.cmake
         DEPENDS allegrexrecomp ${_kit_deps}
         VERBATIM)
@@ -607,7 +626,7 @@ endif()
 # The Linux setup (installer/setup_linux.c): an SDL3 window in the
 # menu's style; build_linux_setup.sh packs it into InfinityPlus1-Setup-linux.sh. And the test of its
 # "Add to Steam" (installer/steam_shortcuts.c).
-if(NOT WIN32 AND PSP2I_SDL3_TARGET)
+if(NOT WIN32 AND NOT ANDROID AND PSP2I_SDL3_TARGET)
     set(_inst ${CMAKE_CURRENT_SOURCE_DIR}/../installer)
     add_executable(plus1_setup ${_inst}/setup_linux.c ${_inst}/vcdiff.c ${_inst}/steam_shortcuts.c
         host/discs.c host/voices_make.c host/menu_font.c host/ui.c host/icons.c host/key_bind.c host/pad_bind.c

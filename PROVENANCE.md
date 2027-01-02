@@ -14,6 +14,7 @@ Every part of ∞+1, who made it, and its licence. The licence texts are next to
 | `tools/`, `docs/`, the build scripts | | this project; some build scripts by zmbkilla | MIT |
 | `asset/`, `docs/images/` | the icons and the banner | this project; `Logo.png` by zmbkilla | MIT |
 | `net/enet/` | [ENet](https://github.com/lsalzman/enet) 1.3.18 | Lee Salzman | MIT |
+| `port/android/`, `port/host/android.c`, `touch.c`, `tools/build_android.sh` | the Android app and its buttons on the screen | this fork | MIT |
 | `port/third_party/wamr/` | WebAssembly Micro Runtime, for plugins | Bytecode Alliance | Apache 2.0 with LLVM exception |
 | `port/third_party/xxhash/` | [xxHash](https://github.com/Cyan4973/xxHash) 0.8.4 | Yann Collet | BSD 2-Clause |
 | `port/third_party/stb/` | [stb](https://github.com/nothings/stb): `stb_image.h` 2.34 | Sean Barrett | MIT or public domain |
@@ -36,9 +37,10 @@ These aren't in the repository. Each is checked against a known SHA-256 ([docs/B
 
 | What | Used for | Licence |
 | --- | --- | --- |
-| SDL3 | windows, controllers and sound | zlib |
+| SDL3 | windows, controllers and sound; in the Android app also its Java part | zlib |
 | FFmpeg n5.1.4: the ATRAC and H.264 decoders | music and movies | LGPL 2.1 or later |
 | webview, and Microsoft's WebView2 header | the game's "open website" page on Windows | MIT; BSD-style |
+| Android's NDK, build tools and platform | build the Android app; only the NDK's C++ library is in it | Apache 2.0, with LLVM exception for that library |
 | Zig | builds the game on the player's PC | MIT; its runtime libraries: Apache 2.0 with LLVM exception, and mingw-w64's own |
 | Ninja | builds the setup; not shipped with it | Apache 2.0 |
 

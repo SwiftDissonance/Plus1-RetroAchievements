@@ -28,9 +28,8 @@ echo "void plus1_stub(void) {}" > "$W/stub.c"
 for n in plus1 c m; do "$ZIG" cc -target x86_64-linux-musl -nostdlib -shared -Wl,-soname,lib$n.so "$W/stub.c" -o "$W/lib$n.so"; done
 "$ZIG" ld.lld -shared -Bsymbolic -soname plus1game.so -z max-page-size=16384 --no-as-needed --build-id=none --hash-style=both -s \
     "$W/game.o" "$W/libplus1.so" "$W/libc.so" "$W/libm.so" -o "$W/game.plus1"
-head -c 8192 /dev/zero >> "$W/game.plus1"                # the app refuses a file this small as no game file at all
 printf '%-63s\n' "PLUS1GAME1 $(cat "$KIT/android/abi.txt")" >> "$W/game.plus1"
-PLUS1_ANDROID_STANDIN=1 bash "$ROOT/tools/build_android.sh" x86_64
+PLUS1_ANDROID_STANDIN=1 PLUS1_ANDROID_FULL=1 bash "$ROOT/tools/build_android.sh" x86_64
 
 echo "== The app on Android $(adb shell getprop ro.build.version.release)"
 adb root > /dev/null; sleep 3; adb wait-for-device
@@ -80,5 +79,23 @@ sleep 12
 tap 800 37; tap 340 494; tap 340 494              # Quit game
 over() { [ -z "$(game)" ]; }
 until_ok 30 "Quit game" over
+echo "== The full app: the game file made on the device"
+adb install -r "$ROOT/build/InfinityPlus1-Android-Full-standin.apk"
+adb shell rm "$IN/game.plus1" "$OUT/logs/console_log.txt"
+adb shell am start -W -n $PKG/.SetupActivity
+until_ok 30 "it offers to build" text "Build the game"
+shot full
+read -r x2 y2 x3 y3 <<< "$(adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -o 'text="Build the game"[^>]*bounds="[^"]*"' | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/')"
+tap $(((x2 + x3) / 2)) $(((y2 + y3) / 2))
+sleep 5; adb shell input keyevent BACK; sleep 1           # Android 13's question about notifications, if it is there
+adb shell am start -W -n $PKG/.SetupActivity
+built() { adb shell "tail -1 $OUT/logs/build_log.txt" | grep -q "done"; }
+until_ok 90 "the build" built
+adb shell cat "$OUT/logs/build_log.txt"
+until_ok 20 "it fits" text "✓  Game file"
+shot built
+tap $(((x0 + x1) / 2)) $(((y0 + y1) / 2))
+until_ok 60 "the game's code runs" logged "starting module_start"
+until_ok 30 "and returns, as the stand-in does" over
 adb logcat -d -v brief | grep -E "FATAL EXCEPTION|System.err.*(Error|Exception)|Fatal signal" && fail "errors in the log"
 echo "== All of it works"

@@ -1622,29 +1622,38 @@ int a_emit(const a_analysis *an, const emit_opts *o) {
         "\n/* ---------------------------------------------------------------\n"
         " * Populate the dispatch table. Indirect calls -- function pointers,\n"
         " * vtables, callbacks, switch tables — resolve through this.\n"
+        " * Tables and not calls: 160000 calls in one function take a compiler more\n"
+        " * time and memory than all the rest of a file.\n"
         " * ------------------------------------------------------------- */\n"
-        "void psp_recomp_register(void) {\n");
+        "static const struct { uint32_t at; psp_fn_t fn; } FUNCS[] = {\n");
     for (int i = 0; i < an->nfuncs; i++)
-        fprintf(f, "    psp_register(0x%08Xu, psp_func_%08X);\n",
+        fprintf(f, "    { 0x%08Xu, psp_func_%08X },\n",
                 an->funcs[i].addr, an->funcs[i].addr);
-    for (int i = 0; i < an->nfuncs; i++)
-        if (has_hook_slot(&c, &an->funcs[i]))
-            fprintf(f, "    psp_hook_slot(0x%08Xu, &psp_hk_%08X);\n",
-                    an->funcs[i].addr, an->funcs[i].addr);
-    free(c.scc);
-    c.scc = NULL;
-
     for (int i = 0; i < an->nimports; i++)
-        fprintf(f, "    psp_register(0x%08Xu, psp_import_%08X);\n",
+        fprintf(f, "    { 0x%08Xu, psp_import_%08X },\n",
                 an->imports[i], an->imports[i]);
     for (int i = 0; i < o->nimports; i++)
         if (!import_called(an, o->imports[i].addr))
-            fprintf(f, "    psp_register(0x%08Xu, psp_import_%08X);\n",
+            fprintf(f, "    { 0x%08Xu, psp_import_%08X },\n",
                     o->imports[i].addr, o->imports[i].addr);
+    fprintf(f, "    { 0, 0 }\n};\nstatic const struct { uint32_t at; psp_hook_fn *slot; } SLOTS[] = {\n");
+    for (int i = 0; i < an->nfuncs; i++)
+        if (has_hook_slot(&c, &an->funcs[i]))
+            fprintf(f, "    { 0x%08Xu, &psp_hk_%08X },\n",
+                    an->funcs[i].addr, an->funcs[i].addr);
+    fprintf(f, "    { 0, 0 }\n};\nstatic const struct { uint32_t at; psp_fn_t fn; } LABELS[] = {\n");
     for (int i = 0; i < c.nentries; i++)
-        fprintf(f, "    psp_register_label(0x%08Xu, psp_at_%08X);\n",
+        fprintf(f, "    { 0x%08Xu, psp_at_%08X },\n",
                 c.entries[i], c.entries[i]);
-    fprintf(f, "}\n");
+    fprintf(f,
+        "    { 0, 0 }\n};\n"
+        "void psp_recomp_register(void) {\n"
+        "    for (int i = 0; FUNCS[i].fn; i++) psp_register(FUNCS[i].at, FUNCS[i].fn);\n"
+        "    for (int i = 0; SLOTS[i].slot; i++) psp_hook_slot(SLOTS[i].at, SLOTS[i].slot);\n"
+        "    for (int i = 0; LABELS[i].fn; i++) psp_register_label(LABELS[i].at, LABELS[i].fn);\n"
+        "}\n");
+    free(c.scc);
+    c.scc = NULL;
 
     free(c.is_label);
     free(c.is_slot);

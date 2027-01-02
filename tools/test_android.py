@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""The stand-ins tools/test_android.sh plays: <folder>/disc.iso, a disc whose program is a module of zeros, and
+"""The stand-ins tools/test_android.sh plays: <folder>/disc.iso, a disc whose program is a module of zeros
+but for "return", and
 <folder>/game.c, its "game code", which sets the screen and waits. Nothing here is from the game. MIT License."""
 import struct
 import sys
 
 LO, END, SECTOR = 0x08804000, 0x08DFC180, 2048
+ENTRY = LO + 0x38                                   # before the part whose hash the app checks
 
 
 def eboot():
@@ -13,11 +15,11 @@ def eboot():
     size = END - LO
     at = 4096
     sections = at + size + len(names)
-    head = b"\x7fELF\x01\x01\x01" + bytes(9) + struct.pack("<HHIIIIIHHHHHH", 2, 8, 1, LO, 52, sections, 0, 52, 32, 1, 40, 3, 1)
+    head = b"\x7fELF\x01\x01\x01" + bytes(9) + struct.pack("<HHIIIIIHHHHHH", 2, 8, 1, ENTRY, 52, sections, 0, 52, 32, 1, 40, 3, 1)
     load = struct.pack("<8I", 1, at, LO, LO, size, size, 5, 4)
     table = bytes(40) + struct.pack("<10I", 1, 3, 0, 0, at + size, len(names), 0, 0, 1, 0) \
         + struct.pack("<10I", 11, 1, 2, LO, at, len(info), 0, 0, 4, 0)
-    return (head + load).ljust(at, b"\0") + info.ljust(size, b"\0") + names + table
+    return (head + load).ljust(at, b"\0") + (info.ljust(ENTRY - LO, b"\0") + struct.pack("<II", 0x03E00008, 0)).ljust(size, b"\0") + names + table
 
 
 def disc(program):
@@ -68,4 +70,4 @@ if __name__ == "__main__":
     with open(sys.argv[1] + "/disc.iso", "wb") as f:
         f.write(disc(eboot()))
     with open(sys.argv[1] + "/game.c", "w") as f:
-        f.write(GAME % LO)
+        f.write(GAME % ENTRY)

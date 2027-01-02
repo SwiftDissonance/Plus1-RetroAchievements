@@ -118,6 +118,7 @@ bash tools/build_android.sh
 ```
 
 - **The app has no game code.** `libplus1.so` is the port without `gen/`. The game's code is a library of its own, `InfinityPlus1-Android.plus1`, which either setup compiles on the player's PC (`build_game.sh --android`, or `/android` and `--android` for the setups without their window), and `port/host/android.c` loads it.
+- **The full app** (`PLUS1_ANDROID_FULL=1`) also compiles that library itself (`BuildService.java`), from the same C code with the same compiler settings as the setups. It carries `allegrexrecomp`, the ARM64 build of Zig (from PyPI, checked by SHA-256) and the few headers the game's code needs. They are packed as libraries, because Android runs programs from nowhere else. `port/android/guard.c` answers system calls that Android refuses a static Linux program; an emulator for x86-64 needs it.
 - **The two have to fit.** Both carry an id made from the engine's headers, the recompiler and the patch lists (`port/cmake/GameAbi.cmake`). A change to one of those means that every player needs a new game file: leave them alone for a small update if you can.
 - **For an emulator,** add the ABI: `bash tools/build_android.sh x86_64`. Its game file has to be compiled for `x86_64-linux-musl`.
 

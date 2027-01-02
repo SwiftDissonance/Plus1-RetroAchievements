@@ -41,7 +41,7 @@ These aren't in the repository. Each is checked against a known SHA-256 ([docs/B
 | FFmpeg n5.1.4: the ATRAC and H.264 decoders | music and movies | LGPL 2.1 or later |
 | webview, and Microsoft's WebView2 header | the game's "open website" page on Windows | MIT; BSD-style |
 | Android's NDK, build tools and platform | build the Android app; only the NDK's C++ library is in it | Apache 2.0, with LLVM exception for that library |
-| Zig | builds the game on the player's PC | MIT; its runtime libraries: Apache 2.0 with LLVM exception, and mingw-w64's own |
+| Zig | builds the game on the player's PC, or in the full Android app on the device | MIT; its runtime libraries: Apache 2.0 with LLVM exception, and mingw-w64's own |
 | Ninja | builds the setup; not shipped with it | Apache 2.0 |
 
 ## What is not here

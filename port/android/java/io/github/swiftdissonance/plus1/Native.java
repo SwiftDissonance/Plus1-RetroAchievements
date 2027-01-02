@@ -19,6 +19,8 @@ final class Native {
     static native int httpData(long ctx, byte[] data, int n);
     /** null: the game's English disc; else what is wrong with the file. */
     static native String checkDisc(String path);
+    /** The game's program from the disc, into a file of its own. */
+    static native boolean takeEboot(String disc, String to);
 
     /** One request, on the caller's thread. The HTTP status, or -1. Redirects only from https to https. */
     static int http(String url, String post, String type, String agent, long ctx) {

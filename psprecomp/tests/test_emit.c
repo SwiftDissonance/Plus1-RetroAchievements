@@ -232,7 +232,7 @@ static void test_foreign_slots(void) {
                 /* the code after the slot is another function's: it can be entered there */
                 const int goes_on = strstr(src, "psp_dispatch(0x08804008u)") != NULL;
                 if (goes_on && next_owner != BASE)
-                    CHECK(strstr(src, "psp_register_label(0x08804008u") || strstr(src, "psp_register(0x08804008u"),
+                    CHECK(strstr(src, "{ 0x08804008u, psp_at_") || strstr(src, "{ 0x08804008u, psp_func_"),
                           "%s, shape %d: the code after the slot has no entry", KIND[k].name, shape);
                 char *b = body_of(src, BASE);
                 CHECK(b != NULL, "%s: the branch's function is emitted", KIND[k].name);
@@ -356,7 +356,7 @@ int main(void) {
 
     src = slurp("./t_emit_funcs.c", NULL);
     if (src) {
-        expect_contains(src, "psp_register(0x08804000u, psp_func_08804000);",
+        expect_contains(src, "{ 0x08804000u, psp_func_08804000 },",
                         "the function is registered for indirect dispatch");
         free(src);
     }

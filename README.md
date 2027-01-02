@@ -14,7 +14,7 @@ This was vibe-coded with love and care. ♥
 ## Requirements
 
 - Windows 10 or 11, 64-bit; or 64-bit Linux, the Steam Deck included (see [Linux and Steam Deck](#linux-and-steam-deck)).
-- To play on an Android phone or tablet as well: one of those PCs to prepare it (see [Android](#android)).
+- Or an Android phone, tablet or handheld, with or without a PC (see [Android](#android)).
 - Your own disc image of *Phantasy Star Portable 2 Infinity* (NPJH-50332): already English-patched, or untranslated plus the English patch file (`.xdelta`).
 - Free space for your disc images plus about 1.5 GB, and at least 1.5 GB of free memory (3 GB on Linux) while the game is built. That takes about 3 minutes on a 12-core PC with 16 GB of memory, longer on a smaller one.
 - Optional: your own disc image of the US *Phantasy Star Portable 2* (ULUS-10529), for the English voices.
@@ -208,17 +208,33 @@ It asks for the same things as the Windows setup, and builds the game from your 
 > [!NOTE]
 > The Android version is new and experimental. How fast it runs depends on the phone.
 
-You need a 64-bit phone or tablet with Android 9 or newer, free space for twice the size of your disc image, and a PC with the Windows or Linux setup. The app itself has nothing of the game in it: your PC makes the missing part from your own disc.
+You need a 64-bit phone, tablet or handheld with Android 9 or newer, and free space for twice the size of your disc image plus 1 GB. The app has nothing of the game in it: the missing part, the game file, is made from your own disc, on the device itself or on a PC. There are two apps, the same but for that. You can change from one to the other at any time by installing it over the one you have.
+
+Android asks whether your browser or file manager may install apps: allow it.
+
+### Without a PC
+
+1. Copy your disc image (the `.iso`) to the device. It has to have the English patch already.
+2. Download `InfinityPlus1-Android-Full.apk` from the [releases page](https://github.com/SwiftDissonance/plus1-retroachievements/releases), open it and start the app.
+3. Choose the disc image. The app copies it in, so you can delete yours afterwards.
+4. Plug the device in, close other apps and tap **Build the game**. It takes some minutes, once. You can leave the app or switch the screen off; if Android stops it, tap **Build the game** again and it goes on from there.
+5. Tap **Play**.
+
+Building needs about 2 GB of free memory, better more. If it fails on a device with little memory, use a PC.
+
+### With a PC
 
 1. **On your PC,** run the setup of the same version, in your install folder if you have the game already. Tick **Also make the game file for the Android app**.
 2. **Copy two files** from the install folder to your phone, by USB cable for example: `InfinityPlus1-Android.plus1` and the disc image (the `.iso`; the setup names it at the end).
 3. **On your phone,** download `InfinityPlus1-Android.apk` from the [releases page](https://github.com/SwiftDissonance/plus1-retroachievements/releases) and open it. Android asks whether your browser or file manager may install apps: allow it.
 4. **Open the app** and choose the two files. It copies them in, so you can delete yours afterwards. Then tap **Play**.
 
+### Playing
+
 The game shows buttons on the screen, and hides them when you use a controller. Swipe on the free right half to turn the camera. **MENU** at the top, or your phone's Back button, opens the settings. If the game is slow, lower **Render scale** under **Graphics**.
 
 - **Your save:** the app's first screen can export it as a `.zip`, or import one. On the PC, unpack the zip and put its `NPJH50332` folder next to the game: it is taken in if it is the newer one. The other way, zip the `NPJH50332` folder from the PC's `GameData/ms/PSP/SAVEDATA` and import it on the phone. The app keeps a copy of the save it replaces.
-- **Updating:** the app finds new versions as the PC one does, and Android asks before it installs one. Most updates work with the game file you have. When one does not, the app says so: update your PC too, and copy the new `InfinityPlus1-Android.plus1`.
+- **Updating:** the app finds new versions as the PC one does, and Android asks before it installs one. Most updates work with the game file you have. When one does not, the app says so: build the game again in the full app, or update your PC too and copy the new `InfinityPlus1-Android.plus1`.
 - **Removing:** uninstalling the app also deletes its save. Export it first.
 - **If something goes wrong,** the first screen has **Save the logs**.
 

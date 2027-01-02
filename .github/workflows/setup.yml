@@ -199,7 +199,7 @@ jobs:
             export PLUS1_ANDROID_KEY="$RUNNER_TEMP/key.pem"
           else echo "::warning::No secret ANDROID_KEY: the Android app is a test build, and a release goes without it (docs/BUILDING.md)"; fi
           unset KEY
-          bash tools/build_android.sh
+          PLUS1_ANDROID_FULL=1 bash tools/build_android.sh
           rm -f "$RUNNER_TEMP/key.pem"
           cat build/InfinityPlus1-Android*.apk.sha256 >> "$GITHUB_STEP_SUMMARY"
 
@@ -296,8 +296,8 @@ jobs:
           (cd out && sha256sum -c InfinityPlus1_Setup.exe.sha256 InfinityPlus1-Setup-linux.sh.sha256)
           app=()
           if [ -f out/InfinityPlus1-Android.apk ]; then
-            (cd out && sha256sum -c InfinityPlus1-Android.apk.sha256)
-            app=(out/InfinityPlus1-Android.apk out/InfinityPlus1-Android.apk.sha256)
+            (cd out && sha256sum -c InfinityPlus1-Android.apk.sha256 InfinityPlus1-Android-Full.apk.sha256)
+            app=(out/InfinityPlus1-Android{,-Full}.apk{,.sha256})
           else echo "::warning::This release has no Android app: there is no secret ANDROID_KEY to sign it with (docs/BUILDING.md)"; fi
           v=$(tr -d '[:space:]' < VERSION)
           gh release create "$v" --draft --target "$GITHUB_SHA" --title "$v" --notes-file .github/release_notes.md --generate-notes \

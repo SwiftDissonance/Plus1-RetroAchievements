@@ -6,6 +6,7 @@
 #include "achievements.h"
 #include "discs.h"
 #include "sdl_dyn.h"
+#include "update.h"
 #include <psprecomp/hle.h>
 #include <rl_retroachievements.h>
 
@@ -51,6 +52,29 @@ static jstring JNICALL check_disc(JNIEnv *env, jclass c, jstring jpath) {
     return out[0] ? (*env)->NewStringUTF(env, out) : NULL;
 }
 
+static jboolean JNICALL take_eboot(JNIEnv *env, jclass c, jstring jdisc, jstring jto) {
+    (void)c;
+    const char *disc = (*env)->GetStringUTFChars(env, jdisc, NULL), *to = (*env)->GetStringUTFChars(env, jto, NULL);
+    FILE *f = disc ? fopen(disc, "rb") : NULL, *o = NULL;
+    int64_t off;
+    uint32_t left = 0;
+    int ok = 0;
+    static char b[1 << 16];
+    if (f && to && disc_find(f, "PSP_GAME/SYSDIR/EBOOT.BIN", &off, &left) == 0 && fseeko(f, (off_t)off, SEEK_SET) == 0 && (o = fopen(to, "wb")) != NULL) {
+        ok = left > 0;
+        while (ok && left) {
+            const size_t n = left < sizeof b ? left : sizeof b;
+            ok = fread(b, 1, n, f) == n && fwrite(b, 1, n, o) == n;
+            left -= (uint32_t)n;
+        }
+    }
+    if (o && fclose(o) != 0) ok = 0;
+    if (f) fclose(f);
+    if (disc) (*env)->ReleaseStringUTFChars(env, jdisc, disc);
+    if (to) (*env)->ReleaseStringUTFChars(env, jto, to);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     (void)reserved;
     JNIEnv *env;
@@ -60,6 +84,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     static const JNINativeMethod M[] = {
         { "httpData", "(J[BI)I", (void *)http_data },
         { "checkDisc", "(Ljava/lang/String;)Ljava/lang/String;", (void *)check_disc },
+        { "takeEboot", "(Ljava/lang/String;Ljava/lang/String;)Z", (void *)take_eboot },
     };
     if ((*env)->RegisterNatives(env, c, M, sizeof M / sizeof M[0]) != 0) return JNI_ERR;
     g_m_http = (*env)->GetStaticMethodID(env, c, "http", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J)I");
@@ -92,6 +117,7 @@ void android_start(int argc, char **argv) {
     snprintf(g_dir, sizeof g_dir, "%s", argc > 1 ? argv[1] : ".");
     snprintf(g_game, sizeof g_game, "%s/game.plus1", argc > 2 ? argv[2] : ".");
     snprintf(g_disc, sizeof g_disc, "%s/disc.iso", argc > 2 ? argv[2] : ".");
+    if (argc > 3 && !strcmp(argv[3], "full")) update_setup_name = "InfinityPlus1-Android-Full.apk";     /* it stays the app that builds */
 }
 const char *android_dir(void) { return g_dir; }
 

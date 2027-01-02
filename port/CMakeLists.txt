@@ -123,6 +123,7 @@ if(ANDROID)
         target_compile_definitions(psp2i PRIVATE PSP2I_STAND_IN)
     endif()
     target_link_options(psp2i PRIVATE -Wl,-Bsymbolic -Wl,-z,max-page-size=16384)
+    add_executable(plus1_guard android/guard.c)      # for the app that builds the game file itself
     target_link_libraries(psp2i PRIVATE -Wl,--whole-archive psprecomp -Wl,--no-whole-archive log)
 else()
     add_executable(psp2i ${PSP2I_SOURCES})

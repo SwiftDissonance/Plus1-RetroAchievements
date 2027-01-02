@@ -42,7 +42,7 @@ void update_shutdown(void);
 
 /* For the tests. */
 update_fetch update_system_fetch(void);          /* this system's own, or NULL */
-extern const char *const update_setup_name;       /* the release's file for this system */
+extern const char *update_setup_name;       /* the release's file for this system */
 int  update_number(const char *version);          /* "Plus2-RA12" -> 12; 0: none */
 typedef struct { char tag[24], url[300], notes[UPDATE_NOTES]; uint8_t sha[32]; uint64_t size; } update_release;
 int  update_parse(const char *json, update_release *out);   /* GitHub's answer; 0: not one to use */

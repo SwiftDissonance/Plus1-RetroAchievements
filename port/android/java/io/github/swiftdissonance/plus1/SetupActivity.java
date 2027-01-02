@@ -49,9 +49,9 @@ public class SetupActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView gameSays, discSays, note;
     private ScrollView scroll;
-    private Button gameButton, discButton, play, saveOut, saveIn, logs;
+    private Button buildButton, gameButton, discButton, play, saveOut, saveIn, logs;
     private ProgressBar bar;
-    private boolean busy;
+    private boolean busy, full;                       // full: this app can build the game file itself (BuildService)
     private BroadcastReceiver installer;
 
     private File game() { return new File(getFilesDir(), "game.plus1"); }
@@ -136,14 +136,19 @@ public class SetupActivity extends Activity {
         all.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(18)));
 
         LinearLayout p = panel(all, "Your files");
-        text(p, "Both come from your own disc, and this app has neither. On your PC, run the setup of this version, tick "
-                + "“Also make the game file for the Android app”, and copy the two files it names from the game's folder to this phone.", 14, DIM, false);
+        full = BuildService.able(this);
+        text(p, full ? "Nothing of the game is in this app. Choose your own disc image, with the English patch, and this device builds the game from it: "
+                + "once, for some minutes. Plug it in, and close other apps first."
+                : "Both come from your own disc, and this app has neither. On your PC, run the setup of this version, tick "
+                + "“Also make the game file for the Android app”, and copy the two files it names from the game's folder to this phone. "
+                + "Without a PC, get the larger app, InfinityPlus1-Android-Full.apk: it makes the game file itself.", 14, DIM, false);
+        if (full) discPart(p);
         gameSays = text(p, "", 15, TEXT, false);
         gameSays.setPadding(0, dp(12), 0, 0);
-        gameButton = button(p, "Choose the game file", () -> pick(PICK_GAME));
-        discSays = text(p, "", 15, TEXT, false);
-        discSays.setPadding(0, dp(12), 0, 0);
-        discButton = button(p, "Choose the disc image", () -> pick(PICK_DISC));
+        LinearLayout g = row(p);
+        if (full) buildButton = button(g, "Build the game", this::build);
+        gameButton = button(g, "", () -> pick(PICK_GAME));
+        if (!full) discPart(p);
 
         p = panel(all, "Your save");
         text(p, "As a .zip, to take it to your PC and back. On the PC, unpack it and put the " + SAVE + " folder next to the game: it takes it in "
@@ -160,6 +165,11 @@ public class SetupActivity extends Activity {
         look();
         handle(getIntent());
     }
+    private void discPart(ViewGroup p) {
+        discSays = text(p, "", 15, TEXT, false);
+        discSays.setPadding(0, dp(12), 0, 0);
+        discButton = button(p, "", () -> pick(PICK_DISC));
+    }
     private static String today() { return new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date()); }
     private static String size(long n) { return n >= 1 << 30 ? String.format(Locale.ROOT, "%.1f GB", n / 1073741824.0) : (n >> 20) + " MB"; }
 
@@ -167,12 +177,18 @@ public class SetupActivity extends Activity {
     private void look() {
         String g = game().exists() ? checkGame(game()) : "";
         boolean haveDisc = disc().exists();
-        gameSays.setText(g == null ? "✓  Game file" : g.isEmpty() ? "1.  The game file: InfinityPlus1-Android.plus1" : "1.  " + g);
+        boolean building = BuildService.running;
+        gameSays.setText(g == null ? "✓  Game file" : g.isEmpty() ? (full ? "2.  The game, built from it" : "1.  The game file: InfinityPlus1-Android.plus1") : (full ? "2.  " : "1.  ") + g);
         gameSays.setTextColor(g == null ? GREEN : g.isEmpty() ? TEXT : AMBER);
-        gameButton.setText(g == null ? "Choose another" : "Choose the game file");
-        discSays.setText(haveDisc ? "✓  Disc image (" + size(disc().length()) + ")" : "2.  The disc image: the .iso in the game's folder on your PC");
+        gameButton.setText(full ? "Use one made on a PC" : g == null ? "Choose another" : "Choose the game file");
+        if (full) {
+            buildButton.setText(building ? "Stop" : g == null ? "Build again" : "Build the game");
+            buildButton.setEnabled(building || (!busy && haveDisc));
+        }
+        discSays.setText(haveDisc ? "✓  Disc image (" + size(disc().length()) + ")" : full ? "1.  Your English disc image (.iso)" : "2.  The disc image: the .iso in the game's folder on your PC");
         discSays.setTextColor(haveDisc ? GREEN : TEXT);
         discButton.setText(haveDisc ? "Choose another" : "Choose the disc image");
+        boolean busy = this.busy || building;
         play.setEnabled(!busy && g == null && haveDisc);
         File[] s = saves().listFiles();
         saveOut.setEnabled(!busy && s != null && s.length > 0);
@@ -184,7 +200,8 @@ public class SetupActivity extends Activity {
         if (!s.isEmpty()) scroll.smoothScrollTo(0, 0);      // where it is
     }
 
-    @Override protected void onResume() { super.onResume(); if (!busy) look(); }
+    @Override protected void onResume() { super.onResume(); if (!busy) look(); ui.removeCallbacks(watch); watch.run(); }
+    @Override protected void onPause() { super.onPause(); ui.removeCallbacks(watch); }
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); handle(i); }
     private void handle(Intent i) {
         String apk = i.getStringExtra("install"), again = i.getStringExtra("play");
@@ -193,6 +210,43 @@ public class SetupActivity extends Activity {
         if (apk != null) install(new File(apk));
         else if (again != null) ui.postDelayed(() -> playAgain(40), 300);
     }
+
+    // ---- building the game here (the full app)
+
+    private void build() {
+        if (BuildService.running) { BuildService.stop(this); return; }
+        if (busy) return;
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 1);     // its progress; it works without
+        BuildService.start(this);
+        ui.removeCallbacks(watch);
+        ui.postDelayed(watch, 300);
+    }
+    private boolean watched;
+    private final Runnable watch = new Runnable() {
+        @Override public void run() {
+            boolean on = BuildService.running;
+            if (on) {
+                if (!watched) {
+                    getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    bar.setVisibility(View.VISIBLE);
+                    look();
+                    say(BuildService.says, TEXT);
+                }
+                note.setText(BuildService.says);
+                bar.setProgress(BuildService.done);
+            } else {
+                if (watched) { getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); bar.setVisibility(View.GONE); look(); }
+                if (BuildService.over) {
+                    BuildService.over = false;
+                    look();
+                    say(BuildService.result == null ? "The game is built. Have fun!" : BuildService.result, BuildService.result == null ? GREEN : AMBER);
+                    if (play.isEnabled()) play.requestFocus();
+                }
+            }
+            watched = on;
+            ui.postDelayed(this, 500);
+        }
+    };
 
     // ---- playing
 
@@ -255,7 +309,7 @@ public class SetupActivity extends Activity {
         if (u == null || busy) return;
         switch (what) {
         case PICK_GAME: work("Copying the game file…", () -> { take(u, game(), this::checkGame, "This is not the phone's game file. It is called InfinityPlus1-Android.plus1."); return "The game file is in place."; }); break;
-        case PICK_DISC: work("Copying the disc image…", () -> { take(u, disc(), f -> Native.checkDisc(f.getPath()), null); return "The disc image is in place. You can delete the one you copied to the phone."; }); break;
+        case PICK_DISC: work("Copying the disc image…", () -> { take(u, disc(), f -> Native.checkDisc(f.getPath()), null); return full && !game().exists() ? "The disc image is in place. Now build the game." : "The disc image is in place. You can delete the one you chose."; }); break;
         case SAVE_OUT:  work("Exporting your save…", () -> { zip(u, saves(), SAVE + "/"); return "Your save is exported."; }); break;
         case SAVE_IN:   work("Importing the save…", () -> importSave(u)); break;
         case LOGS_OUT:  work("Saving the logs…", () -> { zip(u, new File(outside(), "logs"), "logs/"); return "The logs are saved."; }); break;
@@ -298,14 +352,14 @@ public class SetupActivity extends Activity {
     private String checkGame(File f) {
         try (RandomAccessFile r = new RandomAccessFile(f, "r"); InputStream a = getAssets().open("abi.txt")) {
             byte[] end = new byte[64], id = new byte[16];
-            if (r.length() < 4096) return "";
+            if (r.length() < 128) return "";
             r.seek(r.length() - 64);
             r.readFully(end);
             int n = a.read(id);
             String s = new String(end, StandardCharsets.US_ASCII).trim();
             if (!s.startsWith("PLUS1GAME1 ")) return "";
             if (n == 16 && s.substring(11).equals(new String(id, StandardCharsets.US_ASCII))) return null;
-            return "Your game file is from another version. Run the setup of " + version() + " on your PC again, and choose the new file.";
+            return full ? "The game has to be built again for this version of the app." : "Your game file is from another version. Run the setup of " + version() + " on your PC again, and choose the new file.";
         } catch (IOException e) { return ""; }
     }
 

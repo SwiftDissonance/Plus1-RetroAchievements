@@ -58,7 +58,7 @@ static struct {
 
 /* ---- reading a release ---------------------------------------------------- */
 
-const char *const update_setup_name = SETUP;
+const char *update_setup_name = SETUP;
 
 int update_number(const char *v) {
     const char *p = v ? strstr(v, "-RA") : NULL;
@@ -117,8 +117,8 @@ int update_parse(const char *json, update_release *out) {
             const char *url = text_of(a, "browser_download_url"), *sha = text_of(a, "digest");
             const cJSON *size = cJSON_GetObjectItemCaseSensitive(a, "size");
             char want[300];
-            if (strcmp(text_of(a, "name"), SETUP)) continue;
-            snprintf(want, sizeof want, "%s%s/%s", FILES, tag, SETUP);     /* only from this fork's own releases */
+            if (strcmp(text_of(a, "name"), update_setup_name)) continue;
+            snprintf(want, sizeof want, "%s%s/%s", FILES, tag, update_setup_name);     /* only from this fork's own releases */
             if (strcmp(url, want) || strncmp(sha, "sha256:", 7) || !hex32(sha + 7, out->sha)) break;
             if (!cJSON_IsNumber(size) || size->valuedouble < 1.0 || size->valuedouble > (double)MAX_SETUP) break;
             out->size = (uint64_t)size->valuedouble;

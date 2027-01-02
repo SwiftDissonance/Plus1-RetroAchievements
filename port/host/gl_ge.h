@@ -32,6 +32,7 @@ void gl_ge_report(FILE *out);
 void gl_ge_frame_mark(void);
 void gl_ge_set_texture_source(const unsigned char *(*fn)(unsigned addr, int *w, int *h), unsigned (*gen)(void));
 void gl_ge_state_counts(uint64_t *made, uint64_t *skipped);
+int  gl_ge_draw_times(char *out, size_t cap);   /* what a draw costs since the last call, in words (OpenGL ES); 0: nothing */
 void gl_ge_state_reset(void);
 void gl_ge_vram_waits(uint64_t *n, uint64_t *us, char *top, size_t cap);
 

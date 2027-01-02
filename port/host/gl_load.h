@@ -214,7 +214,7 @@ typedef struct __GLsync *GLsync;
     X(void, glBindFragDataLocation, (GLuint, GLuint, const GLchar *))
 #endif
 
-#define GL_FUNCS_OPT(X)     X(void, glTexBuffer, (GLenum, GLenum, GLuint))     X(void, glUniform4fv, (GLint, GLsizei, const GLfloat *))     X(void, glUniform4iv, (GLint, GLsizei, const GLint *))     X(void, glDrawElements, (GLenum, GLsizei, GLenum, const void *))     X(void, glCullFace, (GLenum))     X(void, glFrontFace, (GLenum)) \
+#define GL_FUNCS_OPT(X)     X(void, glBufferStorageEXT, (GLenum, GLsizeiptr, const void *, GLbitfield))     X(void, glTexBuffer, (GLenum, GLenum, GLuint))     X(void, glUniform4fv, (GLint, GLsizei, const GLfloat *))     X(void, glUniform4iv, (GLint, GLsizei, const GLint *))     X(void, glDrawElements, (GLenum, GLsizei, GLenum, const void *))     X(void, glCullFace, (GLenum))     X(void, glFrontFace, (GLenum)) \
     X(void, glGenQueries, (GLsizei, GLuint *)) X(void, glBeginQuery, (GLenum, GLuint)) X(void, glEndQuery, (GLenum)) \
     X(void, glGetQueryObjectiv, (GLuint, GLenum, GLint *)) X(void, glGetQueryObjectui64v, (GLuint, GLenum, GLuint64 *))
 
@@ -298,6 +298,7 @@ GL_FUNCS_OPT(GL_DECLARE)
 #define glClientWaitSync p_glClientWaitSync
 #define glDeleteSync p_glDeleteSync
 #define glTexBuffer p_glTexBuffer
+#define glBufferStorageEXT p_glBufferStorageEXT
 #define glGenQueries p_glGenQueries
 #define glBeginQuery p_glBeginQuery
 #define glEndQuery p_glEndQuery

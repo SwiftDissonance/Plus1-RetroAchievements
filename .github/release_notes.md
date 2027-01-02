@@ -1,9 +1,10 @@
 An unofficial fork of [∞+1](https://gitlab.com/rolandhazoto/Plus1) with RetroAchievements and a new settings menu.
 
 ## New in this version
-- **Android without a PC:** the new, larger app `InfinityPlus1-Android-Full.apk` builds the game on your phone or handheld, from your own disc image
-- If you play on Android already: this version needs a new game file. Get the larger app and tap **Build the game**, or make a new one with the setup on your PC
-- The Windows and Linux setups build the game faster, and with less memory
+- **An Android app**, with buttons on the screen, controllers, achievements and updates. It builds the game on your phone or handheld from your own disc image, or takes the game file from your PC. It is new: please report what does not work
+- **A Linux version**, also for the Steam Deck, with its own setup. It can update itself from F1 > Updates, just as on Windows
+- With the OpenGL renderer, the game can now be drawn at 1440p and 4K: F1 > Graphics > Render scale
+- The setups build the game faster, and with less memory
 
 ## Installing
 Choose your own disc image, or your existing install folder to update it by hand: your saves and settings are kept. No game files are included, and your disc image must be one that [RetroAchievements supports](https://retroachievements.org/game/18762/hashes).

@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
+#include <time.h>
 
 #include <psprecomp/hle.h>
 #include <psprecomp/mem.h>
@@ -1843,6 +1844,146 @@ static tq_entry *tq_add(rt_entry *t) {
     return &g_tq[g_tq_n++];
 }
 
+#ifdef PSP2I_GLES
+/* ---- a phone's vertices ------------------------------------------------------
+ * Which way to hand a draw its vertices is the cheapest depends on the driver, and by a lot: mapping the buffer for
+ * every draw, harmless elsewhere, took an Adreno 740 0.3 ms each (170 draws: 15 fps). So every way is timed on the first
+ * draws of the game, and the fastest stays. */
+enum { UP_KEPT, UP_CLIENT, UP_SUB, UP_MAP, UP_WAYS };
+static const char *const UP_NAME[UP_WAYS] = { "a buffer that stays mapped", "from our memory", "copied into a buffer", "a buffer mapped for each draw" };
+#define UP_BLOCK 128                                    /* draws in a row one way; the first of a block do not count */
+#define UP_SKIP  16
+#define UP_ROUNDS 4
+#define UP_SEGS  8                                      /* the kept buffer's parts, each with the fence that frees it */
+static int      g_up_way = UP_MAP, g_up_have[UP_WAYS], g_up_order[UP_WAYS * UP_ROUNDS], g_up_n, g_up_at, g_up_in, g_up_fixed;
+static uint64_t g_up_ns[UP_WAYS], g_up_draws[UP_WAYS];
+static GLuint   g_upb, g_upvao;
+static uint8_t *g_upp;
+static uint32_t g_up_pos;
+static GLsync   g_up_fence[UP_SEGS];
+static uint64_t n_up_waits;
+static uint64_t g_gt[4];                                /* ns in gl_draw: target and texture, vertices, state, draw */
+static uint64_t gt_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec; }
+
+static void up_attribs(const uint8_t *from) {
+    const GLsizei z = (GLsizei)sizeof(psp_gpu_vertex);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, z, from);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, z, from + 16);
+    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, z, from + 24);
+    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, z, from + 40);
+}
+static void up_init(void) {
+    const GLsizeiptr bytes = (GLsizeiptr)VB_VERTS * (GLsizeiptr)sizeof(psp_gpu_vertex);
+    g_up_have[UP_CLIENT] = g_up_have[UP_SUB] = g_up_have[UP_MAP] = 1;
+    const char *ext = (const char *)glGetString(0x1F03u /* GL_EXTENSIONS */);
+    if (p_glBufferStorageEXT && ext && strstr(ext, "GL_EXT_buffer_storage")) {
+        const GLbitfield how = 0x0002u /* write */ | 0x0040u /* persistent */ | 0x0080u /* coherent */;
+        glGenBuffers(1, &g_upb);
+        glBindBuffer(GL_ARRAY_BUFFER, g_upb);
+        glBufferStorageEXT(GL_ARRAY_BUFFER, bytes, NULL, how);
+        g_upp = (uint8_t *)glMapBufferRange(GL_ARRAY_BUFFER, 0, bytes, how);
+        if (glGetError() == GL_NO_ERROR && g_upp) {
+            glGenVertexArrays(1, &g_upvao);
+            glBindVertexArray(g_upvao);
+            up_attribs(NULL);
+            for (GLuint i = 0; i < 4; i++) glEnableVertexAttribArray(i);
+            g_up_have[UP_KEPT] = 1;
+        }
+    }
+    glBindVertexArray(0);                               /* the client's arrays */
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    for (GLuint i = 0; i < 4; i++) glEnableVertexAttribArray(i);
+    if (glGetError() != GL_NO_ERROR) g_up_have[UP_CLIENT] = 0;
+    for (int r = 0; r < UP_ROUNDS; r++) for (int w = 0; w < UP_WAYS; w++) if (g_up_have[w]) g_up_order[g_up_n++] = w;
+    const char *e = getenv("PSP2I_GL_UPLOAD");
+    if (e && *e >= '0' && *e < '0' + UP_WAYS && g_up_have[*e - '0']) { g_up_way = *e - '0'; g_up_fixed = 1; }
+    else g_up_way = g_up_order[0];
+}
+/* This draw took ns one way: the next one's. */
+static void up_timed(uint64_t ns) {
+    if (g_up_fixed) return;
+    if (g_up_in >= UP_SKIP) { g_up_ns[g_up_way] += ns; g_up_draws[g_up_way]++; }
+    if (++g_up_in < UP_BLOCK) return;
+    g_up_in = 0;
+    if (++g_up_at < g_up_n) { g_up_way = g_up_order[g_up_at]; return; }
+    double best = 1e30;
+    for (int w = 0; w < UP_WAYS; w++) {
+        if (!g_up_draws[w]) continue;
+        const double us = (double)g_up_ns[w] / (double)g_up_draws[w] / 1000.0;
+        fprintf(stderr, "gl: vertices, %s: %.1f us a draw\n", UP_NAME[w], us);
+        if (us < best) { best = us; g_up_way = w; }
+    }
+    fprintf(stderr, "gl: vertices go by %s\n", UP_NAME[g_up_way]);
+    g_up_fixed = 1;
+}
+/* Room for n vertices in the kept buffer, which the graphics chip has done with. */
+static void up_enter(uint32_t k) {
+    if (!g_up_fence[k]) return;
+    if (glClientWaitSync(g_up_fence[k], GL_SYNC_FLUSH_COMMANDS_BIT, 0) == GL_TIMEOUT_EXPIRED) { n_up_waits++; glClientWaitSync(g_up_fence[k], GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ull); }
+    glDeleteSync(g_up_fence[k]);
+    g_up_fence[k] = NULL;
+}
+static uint32_t up_room(uint32_t n) {
+    static uint32_t from, in;                           /* the parts since the last fence, the one written last */
+    const uint32_t seg = VB_VERTS / UP_SEGS;
+    const int round = g_up_pos + n > VB_VERTS;          /* from the start again */
+    if (round) g_up_pos = 0;
+    const uint32_t at = g_up_pos, a = at / seg, b = (at + n - 1) / seg;
+    if (round || a != in) {
+        for (; from <= in; from++) g_up_fence[from] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        from = a;
+        up_enter(a);
+    }
+    for (uint32_t k = a + 1; k <= b; k++) up_enter(k);  /* a draw over the end of a part: both wait for the next fence */
+    in = b;
+    g_up_pos += n;
+    return at;
+}
+/* The draw's vertices on their way; the vertex array it is drawn from is bound. The first one's number. */
+static GLint up_send(const psp_gpu_vertex *v, int nverts) {
+    const size_t z = sizeof *v, n = (size_t)nverts * z;
+    if (g_up_way == UP_KEPT) {
+        const uint32_t at = up_room((uint32_t)nverts);
+        memcpy(g_upp + (size_t)at * z, v, n);
+        glBindVertexArray(g_upvao);
+        return (GLint)at;
+    }
+    if (g_up_way == UP_CLIENT) {
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        up_attribs((const uint8_t *)v);
+        return 0;
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, g_vb);
+    if (g_vb_pos + (uint32_t)nverts > VB_VERTS) {
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)VB_VERTS * (GLsizeiptr)z, NULL, GL_STREAM_DRAW);
+        g_vb_pos = 0;
+    }
+    const GLintptr at = (GLintptr)g_vb_pos * (GLintptr)z;
+    void *dst = g_up_way == UP_MAP ? glMapBufferRange(GL_ARRAY_BUFFER, at, (GLsizeiptr)n, GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT) : NULL;
+    if (dst) { memcpy(dst, v, n); glUnmapBuffer(GL_ARRAY_BUFFER); }
+    else glBufferSubData(GL_ARRAY_BUFFER, at, (GLsizeiptr)n, v);
+    const GLint first = (GLint)g_vb_pos;
+    g_vb_pos += (uint32_t)nverts;
+    glBindVertexArray(g_vao);
+    return first;
+}
+/* Since the last call: microseconds a draw for each part (gl_ge.h). */
+int gl_ge_draw_times(char *out, size_t cap) {
+    static uint64_t last[4], ln;
+    const uint64_t n = n_draws - ln;
+    if (!n) return 0;
+    double us[4];
+    for (int i = 0; i < 4; i++) { us[i] = (double)(g_gt[i] - last[i]) / 1000.0 / (double)n; last[i] = g_gt[i]; }
+    ln = n_draws;
+    snprintf(out, cap, "%llu draws, each %.1f us: target and texture %.1f, vertices %.1f (by %s), state %.1f, draw %.1f",
+             (unsigned long long)n, us[0] + us[1] + us[2] + us[3], us[0], us[1], UP_NAME[g_up_way], us[2], us[3]);
+    return 1;
+}
+#else
+int gl_ge_draw_times(char *out, size_t cap) { (void)out; (void)cap; return 0; }
+#endif
+
 static void tl_flush(void);
 static int gl_draw(const psp_gpu_state *st, const psp_gpu_vertex *v, int nverts) {
     tl_flush();
@@ -1850,6 +1991,20 @@ static int gl_draw(const psp_gpu_state *st, const psp_gpu_vertex *v, int nverts)
     depth_entry *d;
     GLuint tex;
     float uvs[2];
+#ifdef PSP2I_GLES
+    const uint64_t t0 = gt_ns();
+    rt_entry *t = draw_target(st, &d, &tex, uvs);
+    if (!t) return 1;
+    const uint64_t t1 = gt_ns();
+    draw_state(st, t, d, tex, &g_dp, uvs);
+    const uint64_t t2 = gt_ns();
+    const GLint first = up_send(v, nverts);
+    const uint64_t t3 = gt_ns();
+    glDrawArrays(GL_TRIANGLES, first, nverts);
+    const uint64_t t4 = gt_ns();
+    g_gt[0] += t1 - t0; g_gt[1] += t3 - t2; g_gt[2] += t2 - t1; g_gt[3] += t4 - t3;
+    up_timed(t4 - t2);
+#else
     rt_entry *t = draw_target(st, &d, &tex, uvs);
     if (!t) return 1;
 
@@ -1861,23 +2016,8 @@ static int gl_draw(const psp_gpu_state *st, const psp_gpu_vertex *v, int nverts)
         glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)VB_VERTS * (GLsizeiptr)sizeof(psp_gpu_vertex), NULL, GL_STREAM_DRAW);
         g_vb_pos = 0;
     }
-#ifdef PSP2I_GLES
-
-    {
-        const GLsizeiptr n = (GLsizeiptr)nverts * (GLsizeiptr)sizeof(psp_gpu_vertex);
-        void *dst = glMapBufferRange(GL_ARRAY_BUFFER, (GLintptr)g_vb_pos * (GLintptr)sizeof(psp_gpu_vertex), n,
-                                     GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT);
-        if (dst) {
-            memcpy(dst, v, (size_t)n);
-            glUnmapBuffer(GL_ARRAY_BUFFER);
-        } else {
-            glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)g_vb_pos * (GLintptr)sizeof(psp_gpu_vertex), n, v);
-        }
-    }
-#else
     glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)g_vb_pos * (GLintptr)sizeof(psp_gpu_vertex),
                     (GLsizeiptr)nverts * (GLsizeiptr)sizeof(psp_gpu_vertex), v);
-#endif
     first = (GLint)g_vb_pos;
     g_vb_pos += (uint32_t)nverts;
 
@@ -1890,6 +2030,7 @@ static int gl_draw(const psp_gpu_state *st, const psp_gpu_vertex *v, int nverts)
         memcpy(q->tex, g_view2, sizeof q->tex);
         q->first = first; q->count = nverts;
     }
+#endif
 
     float ymin = 1e9f, ymax = -1e9f;
     for (int i = 0; i < nverts; i++) { if (v[i].y < ymin) ymin = v[i].y; if (v[i].y > ymax) ymax = v[i].y; }
@@ -2456,6 +2597,9 @@ void gl_ge_set_interp(int n) {
     tl_flush();
     twin_flush();
     n = n <= 0 ? 0 : n >= IP_K ? IP_K : 1;
+#ifdef PSP2I_GLES
+    n = 0;                                 /* gl_draw keeps no second copy of the draws there */
+#endif
     if (n == g_ip) return;
     for (int i = 0; i < MAX_RT; i++) if (g_rt[i].used) twin_free(&g_rt[i]);
     for (int i = 0; i < MAX_DEPTH; i++)
@@ -2790,6 +2934,9 @@ int gl_ge_init(void) {
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     if (glGetError() != GL_NO_ERROR) { fprintf(stderr, "gl: setup failed\n"); return -1; }
     tl_init();
+#ifdef PSP2I_GLES
+    up_init();
+#endif
     g_ok = 1;
     psp_gpu_set_backend(&GL_BACKEND);
     psp_mem_set_vram_hook(gl_vram_hook);

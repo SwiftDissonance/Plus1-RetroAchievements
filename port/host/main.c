@@ -3185,9 +3185,11 @@ static void perf_minute(double fps) {
     static double sum, mn = 1e9;
     static int n;
     static uint64_t last_fb[6], last_ge, last_idle, last_us;
+    static int lines;
     sum += fps; n++;
     if (fps < mn) mn = fps;
-    if (n < 60) return;
+    if (n < (lines < 4 ? 15 : 60)) return;             /* a short session says something too */
+    lines++;
     const uint64_t now = psp_sched_now_us(), ge = psp_ge_host_us(), idle = psp_sched_idle_us();
     uint64_t fb[6];
     psp_display_frame_busy(fb);
@@ -3227,6 +3229,7 @@ static void perf_minute(double fps) {
                (unsigned long long)(fb[5] - last_fb[5]),
                span > 0 ? 100.0 * (double)(ge - last_ge) / span : 0.0,
                span > 0 ? 100.0 * (double)(idle - last_idle) / span : 0.0, mb, ge_line);
+    if (g_renderer == REN_GL && gl_ge_draw_times(ge_line, sizeof ge_line)) gamelog_note("perf: %s", ge_line);
     memcpy(last_fb, fb, sizeof fb);
     last_ge = ge; last_idle = idle; last_us = now;
     sum = 0; n = 0; mn = 1e9;

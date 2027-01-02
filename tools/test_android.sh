@@ -18,17 +18,7 @@ game() { adb shell pidof $PKG:game | tr -d '\r' || true; }
 until_ok() { local n=$1 what=$2; shift 2; for ((; n > 0; n--)); do "$@" > /dev/null 2>&1 && { echo "ok: $what"; return; }; sleep 1; done; fail "$what"; }
 logged() { adb shell "grep -q '$1' $OUT/logs/console_log.txt"; }
 text() { adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -q "$1"; }
-press() {                                                # the button with this text
-    local p a b c d n
-    for n in 1 2 3; do
-        p=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -o "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1)
-        [ -z "$p" ] || break
-        adb shell input swipe 1500 600 1500 200 300; sleep 1      # further down
-    done
-    [ -n "$p" ] || fail "no button: $1"
-    read -r a b c d <<< "$p"
-    tap $(((a + c) / 2)) $(((b + d) / 2))
-}
+big() { tap $(((x0 + x1) / 2)) $(((y0 + y1) / 2)); }              # the start screen's big button: Play, Build, Stop
 running() { [ -n "$(game)" ]; }
 tap() { adb shell input tap "$1" "$2"; sleep 2; }
 
@@ -59,7 +49,7 @@ until_ok 30 "both files are there, and fit" text "✓  Game file"
 shot files
 at=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -o 'text="Play"[^>]*bounds="[^"]*"' | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/')
 read -r x0 y0 x1 y1 <<< "$at"
-tap $(((x0 + x1) / 2)) $(((y0 + y1) / 2))
+big
 until_ok 60 "OpenGL ES" logged "renderer: OpenGL"
 until_ok 20 "sound" logged "audio: playing through SDL3"
 until_ok 20 "the game's code runs" logged "starting module_start"
@@ -81,7 +71,7 @@ adb shell input keyevent BACK; sleep 1
 adb shell input keyevent HOME; sleep 3
 adb shell am start -n $PKG/.SetupActivity > /dev/null; sleep 4
 [ "$(game)" = "$first" ] || fail "the game goes on after Home"
-tap $(((x0 + x1) / 2)) $(((y0 + y1) / 2)); sleep 3
+big; sleep 3
 shot back
 tap 340 452; tap 340 452                          # Restart game, twice
 again() { local p; p=$(game); [ -n "$p" ] && [ "$p" != "$first" ]; }
@@ -97,16 +87,16 @@ adb shell am start -W -n $PKG/.SetupActivity
 until_ok 30 "it offers to build" text "Build the game"
 shot full
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS    # else Android asks
-press "Build the game"
+big
 pieces() { [ "$(adb shell "ls $IN/build/obj 2>/dev/null | grep -c 'o$'" | tr -d '\r')" -ge 8 ]; }
 until_ok 90 "the first pieces" pieces
 shot building
-press "Stop building"
+big
 halted() { adb shell "tail -1 $OUT/logs/build_log.txt" | grep -q "stopped"; }
 until_ok 20 "it stops" halted
 adb shell cat "$OUT/logs/build_log.txt"
 sleep 2
-press "Build the game"
+big
 built() { adb shell "tail -1 $OUT/logs/build_log.txt" | grep -q "done"; }
 until_ok 120 "the build, from there on" built
 adb shell cat "$OUT/logs/build_log.txt"
@@ -114,7 +104,7 @@ grep_to_do=$(adb shell "grep 'to do' $OUT/logs/build_log.txt")
 [[ "$grep_to_do" != *"98 to do"* ]] || fail "it did not go on from the finished pieces"
 until_ok 20 "it fits" text "✓  Game file"
 shot built
-tap $(((x0 + x1) / 2)) $(((y0 + y1) / 2))
+big
 until_ok 60 "the game's code runs" logged "starting module_start"
 until_ok 30 "and returns, as the stand-in does" over
 adb logcat -d -v brief | grep -E "FATAL EXCEPTION|System.err.*(Error|Exception)|Fatal signal" && fail "errors in the log"

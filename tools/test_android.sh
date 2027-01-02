@@ -18,6 +18,17 @@ game() { adb shell pidof $PKG:game | tr -d '\r' || true; }
 until_ok() { local n=$1 what=$2; shift 2; for ((; n > 0; n--)); do "$@" > /dev/null 2>&1 && { echo "ok: $what"; return; }; sleep 1; done; fail "$what"; }
 logged() { adb shell "grep -q '$1' $OUT/logs/console_log.txt"; }
 text() { adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -q "$1"; }
+press() {                                                # the button with this text
+    local p a b c d n
+    for n in 1 2 3; do
+        p=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -o "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1)
+        [ -z "$p" ] || break
+        adb shell input swipe 1500 600 1500 200 300; sleep 1      # further down
+    done
+    [ -n "$p" ] || fail "no button: $1"
+    read -r a b c d <<< "$p"
+    tap $(((a + c) / 2)) $(((b + d) / 2))
+}
 running() { [ -n "$(game)" ]; }
 tap() { adb shell input tap "$1" "$2"; sleep 2; }
 
@@ -85,13 +96,22 @@ adb shell rm "$IN/game.plus1" "$OUT/logs/console_log.txt"
 adb shell am start -W -n $PKG/.SetupActivity
 until_ok 30 "it offers to build" text "Build the game"
 shot full
-read -r x2 y2 x3 y3 <<< "$(adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -o 'text="Build the game"[^>]*bounds="[^"]*"' | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/')"
-tap $(((x2 + x3) / 2)) $(((y2 + y3) / 2))
-sleep 5; adb shell input keyevent BACK; sleep 1           # Android 13's question about notifications, if it is there
-adb shell am start -W -n $PKG/.SetupActivity
-built() { adb shell "tail -1 $OUT/logs/build_log.txt" | grep -q "done"; }
-until_ok 90 "the build" built
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS    # else Android asks
+press "Build the game"
+pieces() { [ "$(adb shell "ls $IN/build/obj 2>/dev/null | grep -c 'o$'" | tr -d '\r')" -ge 8 ]; }
+until_ok 90 "the first pieces" pieces
+shot building
+press "Stop"
+halted() { adb shell "tail -1 $OUT/logs/build_log.txt" | grep -q "stopped"; }
+until_ok 20 "it stops" halted
 adb shell cat "$OUT/logs/build_log.txt"
+sleep 2
+press "Build the game"
+built() { adb shell "tail -1 $OUT/logs/build_log.txt" | grep -q "done"; }
+until_ok 120 "the build, from there on" built
+adb shell cat "$OUT/logs/build_log.txt"
+grep_to_do=$(adb shell "grep 'to do' $OUT/logs/build_log.txt")
+[[ "$grep_to_do" != *"98 to do"* ]] || fail "it did not go on from the finished pieces"
 until_ok 20 "it fits" text "✓  Game file"
 shot built
 tap $(((x0 + x1) / 2)) $(((y0 + y1) / 2))

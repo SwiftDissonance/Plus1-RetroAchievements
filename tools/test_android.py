@@ -1,12 +1,33 @@
 #!/usr/bin/env python3
-"""The stand-ins tools/test_android.sh plays: <folder>/disc.iso, a disc whose program is a module of zeros
-but for "return", and
+"""The stand-ins tools/test_android.sh plays: <folder>/disc.iso, a disc whose program is a module that
+calls 1500 made-up functions and returns, and
 <folder>/game.c, its "game code", which sets the screen and waits. Nothing here is from the game. MIT License."""
 import struct
 import sys
 
 LO, END, SECTOR = 0x08804000, 0x08DFC180, 2048
-ENTRY = LO + 0x38                                   # before the part whose hash the app checks
+ENTRY, FUNCS, COUNT, WORK = 0x08806000, 0x08810000, 1500, 150
+
+
+def program():
+    """Enough for a build in many pieces. MIPS: each function works on registers it may use, then returns."""
+    w = bytearray(END - LO)
+
+    def put(at, *code):
+        struct.pack_into("<%dI" % len(code), w, at - LO, *code)
+
+    step = 4 * (WORK + 2)
+    put(ENTRY, 0x27BDFFF0, 0xAFBF0000)                                                  # addiu sp, -16; sw ra
+    for i in range(COUNT):
+        put(ENTRY + 8 + 8 * i, 0x0C000000 | ((FUNCS + i * step) >> 2 & 0x3FFFFFF), 0)   # jal; nop
+        code = []
+        for k in range(WORK):
+            a, b, c = 8 + (i + k) % 8, 8 + (i * 3 + k * 5) % 8, 8 + (k * 7 + 1) % 8
+            code.append((b << 21 | c << 16 | a << 11 | (0x21, 0x26, 0x2B, 0x23)[(i + k) % 4]) if k % 3
+                        else (0x09 << 26 | b << 21 | a << 16 | (i * 31 + k) & 0x7FFF))  # addu xor sltu subu; addiu
+        put(FUNCS + i * step, *code, 0x03E00008, 0)
+    put(ENTRY + 8 + 8 * COUNT, 0x8FBF0000, 0x27BD0010, 0x03E00008, 0)                   # lw ra; addiu sp, 16; jr ra
+    return bytes(w)
 
 
 def eboot():
@@ -19,7 +40,7 @@ def eboot():
     load = struct.pack("<8I", 1, at, LO, LO, size, size, 5, 4)
     table = bytes(40) + struct.pack("<10I", 1, 3, 0, 0, at + size, len(names), 0, 0, 1, 0) \
         + struct.pack("<10I", 11, 1, 2, LO, at, len(info), 0, 0, 4, 0)
-    return (head + load).ljust(at, b"\0") + (info.ljust(ENTRY - LO, b"\0") + struct.pack("<II", 0x03E00008, 0)).ljust(size, b"\0") + names + table
+    return (head + load).ljust(at, b"\0") + info + program()[len(info):] + names + table
 
 
 def disc(program):

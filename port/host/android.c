@@ -25,7 +25,7 @@
 #ifndef PSP2I_STAND_IN
 #define CODE_HASH 0xE94D5451B49E4AB4ull
 #else
-#define CODE_HASH 0xC6EEE9BE43E76AE5ull              /* tools/test_android.py's disc: nothing but zeros */
+#define CODE_HASH 0xB91EAAD444C48122ull              /* tools/test_android.py's disc */
 #endif
 #define NATIVE    "io/github/swiftdissonance/plus1/Native"
 

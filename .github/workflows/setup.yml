@@ -271,8 +271,13 @@ jobs:
       - name: Pictures in the log (for now)
         if: always()
         run: |
-          sudo apt-get install -y imagemagick > /dev/null
-          for f in build/android-test/*.png; do convert "$f" -resize 800x -quality 45 o.jpg; echo "PIC $(basename "$f") $(base64 -w0 o.jpg)"; done
+          pip install --break-system-packages -q pillow
+          python3 -c "
+          import base64, glob, io, os
+          from PIL import Image
+          for f in sorted(glob.glob('build/android-test/*.png'), key=os.path.getmtime):
+              b = io.BytesIO(); Image.open(f).convert('RGB').resize((800, 360)).save(b, 'JPEG', quality=45)
+              print('PIC', os.path.basename(f), base64.b64encode(b.getvalue()).decode())"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()

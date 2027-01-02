@@ -36,6 +36,7 @@ echo "== The app on Android $(adb shell getprop ro.build.version.release)"
 adb root > /dev/null; sleep 3; adb wait-for-device
 adb uninstall $PKG > /dev/null 2>&1 || true
 adb install "$ROOT/build/InfinityPlus1-Android-standin.apk"
+adb shell settings put secure immersive_mode_confirmations confirmed      # its "Got it" is over a new app's first full screen
 adb logcat -c
 adb shell am start -W -n $PKG/.SetupActivity
 until_ok 30 "the start screen asks for the files" text "Choose the game file"
